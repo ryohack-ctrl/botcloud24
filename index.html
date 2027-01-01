@@ -105,7 +105,7 @@ footer{text-align:center;color:#475569;font-size:13px;margin-top:36px}
       <input id="fName" required placeholder="SHADOW" style="direction:ltr">
       <label>رابط مستودع GitHub لبوتك</label>
       <input id="fRepo" required placeholder="https://github.com/username/my-bot">
-      <p class="hint">المستودع لازم يكون <b>Public</b> ويحتوي على ملف <code>bot.py</code> أو <code>main.py</code> أو <code>index.js</code> فيه كود البوت (التوكن داخل الكود كمتغير <code>BOT_TOKEN</code>).</p>
+      <p class="hint">المستودع لازم يكون <b>Public</b>. السحابة تقرأ كل ملفاته وتختار ملف البوت تلقائياً — <b>أي اسم كان</b> (<code>shadow.py</code>، <code>mybot.js</code>... في أي مجلد). التوكن داخل الكود كمتغير <code>BOT_TOKEN</code>.</p>
       <label>الفرع (Branch) — اختياري</label>
       <input id="fBranch" placeholder="main">
       <label class="checkrow"><input type="checkbox" id="fNeedsLink"> 🔗 هذا البوت يحتاج رابط حقيقي (Webhook)</label>

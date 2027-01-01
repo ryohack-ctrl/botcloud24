@@ -41,28 +41,72 @@ async function ghText(url) {
   if (!res.ok) return null;
   return await res.text();
 }
-async function fetchBotCode(owner, repo, branch) {
-  const base = `https://raw.githubusercontent.com/${owner}/${repo}/${branch}`;
-  // 1) root level first
-  for (const file of CANDIDATES) {
-    const code = await ghText(`${base}/${file}`);
-    if (code && code.length > 10) return { file, code };
-  }
-  // 2) search one level deep via the GitHub trees API (e.g. example-telegram-bot/bot.py)
+async function ghJson(url) {
+  const res = await fetch(url, { headers: { 'User-Agent': 'BotCloud24', Accept: 'application/vnd.github+json' } });
+  if (!res.ok) return null;
+  return await res.json();
+}
+function scoreBotCode(path, code) {
+  let s = 0;
+  const name = path.split('/').pop().toLowerCase();
+  if (extractToken(code)) s += 100;
+  if (/telegram/i.test(code)) s += 40;
+  if (/getUpdates|polling|Bot\(|TelegramBot|aiohttp|requests\.|urllib/i.test(code)) s += 25;
+  if (/bot|main|app|run|start/i.test(name)) s += 15;
+  if (path.split('/').length === 1) s += 5; // root files preferred
+  if (code.length > 200) s += 5;
+  return s;
+}
+async function fetchBotCode(owner, repo, branchHint) {
+  // Generic discovery: read EVERY file in the repo and pick the bot file
+  // automatically — any name (shadow.py, telegram_bot.py, src/x.js ...),
+  // any folder, no fixed filenames needed.
+  const branches = [];
+  const addBranch = b => { if (b && !branches.includes(b)) branches.push(b); };
+  addBranch(branchHint);
   try {
-    const res = await fetch(`https://api.github.com/repos/${owner}/${repo}/git/trees/${encodeURIComponent(branch)}?recursive=1`,
-      { headers: { 'User-Agent': 'BotCloud24', Accept: 'application/vnd.github+json' } });
-    if (res.ok) {
-      const data = await res.json();
-      const hits = (data.tree || [])
-        .filter(t => t.type === 'blob' && CANDIDATES.includes(t.path.split('/').pop()))
-        .sort((a, b) => a.path.length - b.path.length);
-      for (const h of hits.slice(0, 3)) {
-        const code = await ghText(`${base}/${h.path}`);
-        if (code && code.length > 10) return { file: h.path, code };
+    const info = await ghJson(`https://api.github.com/repos/${owner}/${repo}`);
+    if (info && info.default_branch) addBranch(info.default_branch);
+  } catch (e) { /* ignore */ }
+  addBranch('main'); addBranch('master');
+
+  for (const branch of branches) {
+    const base = `https://raw.githubusercontent.com/${owner}/${repo}/${branch}`;
+    // 1) list all files in the repo (recursive tree)
+    let paths = [];
+    try {
+      const tree = await ghJson(`https://api.github.com/repos/${owner}/${repo}/git/trees/${encodeURIComponent(branch)}?recursive=1`);
+      if (tree && tree.tree) {
+        paths = tree.tree
+          .filter(t => t.type === 'blob' && /\.(py|js|mjs|cjs)$/i.test(t.path)
+            && !/(^|\/)(\.git|node_modules|__pycache__|venv|\.venv|tests?)\//i.test(t.path)
+            && !/(^|\/)test_/i.test(t.path))
+          .map(t => ({ path: t.path, size: t.size || 0 }));
       }
+    } catch (e) { /* fall through to root guess */ }
+    // 2) fallback: classic names in root (if tree API unavailable)
+    if (!paths.length) {
+      for (const f of CANDIDATES) {
+        const code = await ghText(`${base}/${f}`);
+        if (code && code.length > 10) return { file: f, code, branch };
+      }
+      continue;
     }
-  } catch (e) { /* fall through */ }
+    // 3) fetch the most promising files and score their content
+    paths.sort((a, b) => {
+      const pa = /bot|main|app/i.test(a.path) ? 0 : 1, pb = /bot|main|app/i.test(b.path) ? 0 : 1;
+      return pa - pb || b.size - a.size;
+    });
+    let best = null;
+    for (const p of paths.slice(0, 8)) {
+      const code = await ghText(`${base}/${p.path}`);
+      if (!code || code.length < 10) continue;
+      const sc = scoreBotCode(p.path, code);
+      if (!best || sc > best.score) best = { file: p.path, code, branch, score: sc };
+      if (sc >= 140) break; // clearly the bot file (token + telegram)
+    }
+    if (best) return best;
+  }
   return null;
 }
 function extractToken(code) {
@@ -250,7 +294,7 @@ module.exports = async (req, res) => {
         const branch = (body.branch || 'main').trim() || 'main';
         const fetched = await fetchBotCode(parsed.owner, parsed.repo, branch);
         if (!fetched) {
-          return res.status(400).json({ error: 'ما لقيت ملف بوت داخل المستودع. تأكد أن فيه bot.py أو main.py وأن المستودع Public' });
+          return res.status(400).json({ error: 'ما لقيت أي ملف كود داخل المستودع. تأكد أن المستودع Public وفيه ملفات بايثون أو جافاسكربت (أي اسم كان)' });
         }
         const token = extractToken(fetched.code);
         const bot = {
