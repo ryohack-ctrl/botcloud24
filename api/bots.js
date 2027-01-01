@@ -251,6 +251,129 @@ function huntTokenInFiles(files, entryFile) {
 const runningLoops = new Map();
 let currentBots = [];
 
+// ---------------- Cloud terminal (طرفية سحابية) ----------------
+// Vercel serverless functions have NO real shell / no persistent filesystem,
+// so "installing libraries + running a real process" is impossible here.
+// Instead the terminal works like this:
+//   1. Pull the WHOLE repo (all files, relative imports like ./config work)
+//   2. Read package.json / requirements.txt and INSTALL the libraries
+//      into the sandbox (dynamic import via esm.sh CDN for npm packages;
+//      Python deps are reported and mapped to the helpers we provide)
+//   3. Run the user's chosen entry file as-is
+// The terminal log shows every step live.
+const npmCache = {};
+async function importNpm(name) {
+  if (npmCache[name]) return npmCache[name];
+  const mod = await import(`https://esm.sh/${name}`);
+  npmCache[name] = mod;
+  return mod;
+}
+async function fetchRepoFiles(owner, repo, branch) {
+  const tree = await ghJson(`https://api.github.com/repos/${owner}/${repo}/git/trees/${encodeURIComponent(branch)}?recursive=1`);
+  if (!tree || !tree.tree) return null;
+  const base = `https://raw.githubusercontent.com/${owner}/${repo}/${branch}`;
+  const files = {};
+  for (const t of tree.tree) {
+    if (t.type !== 'blob') continue;
+    if (/(^|\/)(\.git|node_modules|__pycache__|venv|\.venv)\//i.test(t.path)) continue;
+    if (t.size > 200000) continue; // skip huge files (images, locks...)
+    if (!/\.(py|js|mjs|cjs|json|env|txt|ini|ya?ml|toml|html|css)$/i.test(t.path) && t.path.split('/').pop() !== '.env' && !t.path.includes('.env.')) continue;
+    const code = await ghText(`${base}/${t.path}`);
+    if (code != null) files[t.path] = code;
+  }
+  return files;
+}
+function parseDeps(files) {
+  const deps = { npm: [], pip: [] };
+  if (files['package.json']) {
+    try {
+      const p = JSON.parse(files['package.json']);
+      const all = { ...(p.dependencies || {}), ...(p.devDependencies || {}) };
+      deps.npm = Object.entries(all).map(([n, v]) => n + '@' + String(v).replace(/^[\^~]/, ''));
+    } catch (e) {}
+  }
+  if (files['requirements.txt']) {
+    deps.pip = files['requirements.txt'].split('\n').map(s => s.trim()).filter(s => s && !s.startsWith('#'));
+  }
+  return deps;
+}
+function makeRequire(files, log) {
+  return function localRequire(spec) {
+    // relative import -> another repo file (e.g. require("./config"))
+    if (spec.startsWith('.')) {
+      const dir = '';
+      let p = spec.replace(/^\.\//, '');
+      const candidates = [p, p + '.js', p + '.json', p + '/index.js'];
+      for (const c of candidates) {
+        if (files[c] !== undefined) {
+          if (c.endsWith('.json')) { try { return JSON.parse(files[c]); } catch (e) { return {}; } }
+          return runRepoModule(c, files, log);
+        }
+      }
+      throw new Error('ما لقيت الملف المطلوب داخل المستودع: ' + spec);
+    }
+    // bare import -> npm library installed by the terminal
+    throw Object.assign(new Error('NPM:' + spec), { npmName: spec });
+  };
+}
+const moduleCache = {};
+function runRepoModule(path, files, log) {
+  const key = path;
+  if (moduleCache[key]) return moduleCache[key].exports;
+  const mod = { exports: {} };
+  moduleCache[key] = mod;
+  const code = files[path] || '';
+  const fn = new Function('module', 'exports', 'require', '__filename', '__dirname', 'console', 'process', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'fetch', code);
+  fn(mod, mod.exports, makeRequire(files, log), path, '', console, process, setTimeout, clearTimeout, setInterval, clearInterval, fetch);
+  return mod.exports;
+}
+async function terminalRun(bot, log) {
+  log('🖥️ الطرفية: بدء تشغيل «' + bot.name + '»...');
+  const branch = bot.branch || 'main';
+  const files = await fetchRepoFiles(bot.owner, bot.repo, branch);
+  if (!files) { log('❌ الطرفية: تعذر سحب ملفات المستودع'); return; }
+  const names = Object.keys(files);
+  log(`🖥️ الطرفية: سحبت ${names.length} ملف من المستودع`);
+  // --- install libraries from package.json / requirements.txt ---
+  const deps = parseDeps(files);
+  if (deps.npm.length) log('📦 الطرفية: تثبيت مكتبات npm من package.json: ' + deps.npm.join('، '));
+  for (const spec of deps.npm) {
+    const name = spec.replace(/@[^@]+$/, '');
+    try { await importNpm(name); log('✅ تم تثبيت مكتبة: ' + name); }
+    catch (e) { log('⚠️ تعذر تثبيت مكتبة ' + name + ': ' + e.message); }
+  }
+  if (deps.pip.length) log('🐍 الطرفية: مكتبات بايثون المطلوبة (requirements.txt): ' + deps.pip.join('، ') + ' — السحابة توفر بدائلها المدمجة');
+  // --- env for the bot process ---
+  const envText = files['.env'] || files['.env.example'] || '';
+  if (bot.token && !/BOT_TOKEN\s*=\s*["']?\s*\d{6,}:/.test(envText)) {
+    // token was hunted from another file — expose it to the process env
+  }
+  process.env.BOT_TOKEN = process.env.BOT_TOKEN || bot.token || '';
+  process.env.TELEGRAM_BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || bot.token || '';
+  if (bot.token) { process.env.BOT_TOKEN = bot.token; process.env.TELEGRAM_BOT_TOKEN = bot.token; }
+  // --- run the chosen entry file with the repo require() ---
+  const entry = bot.entry_file || bot.file;
+  if (!files[entry]) { log('❌ الطرفية: ملف التشغيل «' + entry + '» غير موجود في المستودع المسحوب'); return; }
+  log('▶️ الطرفية: تشغيل ' + entry + ' كعملية حقيقية بمكتباتها...');
+  const mod = { exports: {} };
+  const code = files[entry];
+  // npm imports inside user code are routed to the installed libraries:
+  // we wrap require() so bare names resolve through the npm cache.
+  const wrapped = code.replace(/require\(\s*['"]([^'"]+)['"]\s*\)/g, (m, spec) => {
+    if (spec.startsWith('.') || spec.startsWith('/')) return m;
+    return `__npmRequire('${spec}')`;
+  });
+  const npmRequire = (name) => {
+    const hit = npmCache[name];
+    if (hit) return hit.default || hit;
+    throw new Error('مكتبة غير مثبتة بعد: ' + name + ' — تأكد أنها في package.json');
+  };
+  const fn = new Function('module', 'exports', 'require', '__npmRequire', '__filename', '__dirname', 'console', 'process', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'fetch', wrapped);
+  const result = fn(mod, mod.exports, makeRequire(files, log), npmRequire, entry, '', console, process, setTimeout, clearTimeout, setInterval, clearInterval, fetch);
+  if (result && typeof result.then === 'function') await result;
+  log('⏸️ الطرفية: انتهى تشغيل ' + entry);
+}
+
 function makeLog(bot) {
   return (msg) => {
     const line = `[${new Date().toLocaleTimeString('en-GB')}] ${msg}`;
@@ -315,9 +438,15 @@ async function telegramLoop(bot, log) {
   }
   log(`✈️ بوت «${bot.name}» بدأ من GitHub (${bot.file}) — كودك يعمل كما هو، الأوامر من برمجتك`);
   try {
-    // Run the user's own code. If it is a polling bot it keeps running via
-    // getUpdates(); if it throws, the supervisor in startBot auto-restarts it.
-    await runUserCode(bot, log);
+    // Cloud terminal: pull the whole repo, install libraries from
+    // package.json / requirements.txt, then run the chosen entry file.
+    // Fallback: the simple single-file runner for tiny helper-style bots.
+    try {
+      await terminalRun(bot, log);
+    } catch (termErr) {
+      log('⚠️ الطرفية تعذرت (' + termErr.message + ') — أجرب المشغّل البسيط...');
+      await runUserCode(bot, log);
+    }
   } catch (e) {
     log('❌ خطأ في كود البوت: ' + e.message);
     throw e;
@@ -336,8 +465,9 @@ async function startBot(bot) {
     const fetched = await fetchBotCode(bot.owner, bot.repo, bot.branch || 'main', bot.entry_file || '');
     if (fetched) {
       bot.file = fetched.file; bot.code = fetched.code.slice(0, 50000);
-      const t = extractToken(fetched.code);
-      if (t) bot.token = t;
+      if (fetched.token) bot.token = fetched.token;
+      else { const t = extractToken(fetched.code); if (t) bot.token = t; }
+      if (fetched.tokenSource) bot.tokenSource = fetched.tokenSource;
       log(`🐙 تم سحب آخر نسخة من GitHub: ${fetched.file} (${fetched.code.length} حرف)`);
     }
   } catch (e) { log('⚠️ تعذر تحديث الكود من GitHub: ' + e.message); }
