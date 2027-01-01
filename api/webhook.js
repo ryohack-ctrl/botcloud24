@@ -83,7 +83,13 @@ module.exports = async (req, res) => {
     if (updId != null && alreadySeen(id + ':' + updId)) return res.json({ ok: true });
 
     const bots = await loadBots();
-    const bot = bots.find(b => b.id === id);
+    let bot = bots.find(b => b.id === id);
+    if (!bot && bots.length === 1) {
+      // Stale link: the bot was deleted & recreated (new id) but Telegram
+      // still posts to the OLD webhook URL. Route to the only bot instead
+      // of 404ing — this is why the bot "stopped replying".
+      bot = bots[0];
+    }
     if (!bot || !bot.token) return res.status(404).json({ error: 'bot not found' });
 
     const msg = update.message || update.edited_message;

@@ -1,5 +1,8 @@
 // BotCloud24 (Telegram-from-GitHub) — mobile UI -> /api/bots
 let bots = [];
+// open log boxes survive auto-refresh (keyed by bot id)
+const openLogs = new Set();
+const logCache = {}; // id -> last lines shown
 
 function fmt(sec) {
   sec = Math.max(0, Math.floor(sec || 0));
@@ -70,21 +73,25 @@ function render() {
           <button class="abtn stop" onclick="delWebhook('${b.id}')">إيقاف Webhook</button>
         </div>
       </div>` : ''}
-      <div class="logs hidden" id="logs-${b.id}">جارٍ تحميل اللوجز...</div>
+      <div class="logs ${openLogs.has(b.id) ? '' : 'hidden'}" id="logs-${b.id}">${esc((logCache[b.id] || []).join('\n') || 'جارٍ تحميل اللوجز...')}</div>
     </article>`).join('');
   document.getElementById('emptyState').classList.toggle('hidden', bots.length > 0);
   document.getElementById('botCount').textContent = bots.length ? `(${bots.length})` : '';
 }
 
-window.toggleLogs = async function (id) {
+async function loadLogs(id) {
+  const d = await api(`/api/bots?id=${id}`);
+  const lines = (d.bot && d.bot.logs) || [];
+  logCache[id] = lines.slice().reverse();
   const box = document.getElementById('logs-' + id);
-  if (!box.classList.contains('hidden')) { box.classList.add('hidden'); return; }
-  box.classList.remove('hidden');
-  try {
-    const d = await api(`/api/bots?id=${id}`);
-    const lines = (d.bot && d.bot.logs) || [];
-    box.textContent = lines.length ? lines.slice().reverse().join('\n') : 'لا توجد لوجز بعد — شغّل البوت.';
-  } catch (e) { box.textContent = 'خطأ: ' + e.message; }
+  if (box && openLogs.has(id)) box.textContent = logCache[id].length ? logCache[id].join('\n') : 'لا توجد لوجز بعد — شغّل البوت.';
+}
+window.toggleLogs = async function (id) {
+  if (openLogs.has(id)) { openLogs.delete(id); const box = document.getElementById('logs-' + id); if (box) box.classList.add('hidden'); return; }
+  openLogs.add(id);
+  const box = document.getElementById('logs-' + id);
+  if (box) { box.classList.remove('hidden'); if (logCache[id]) box.textContent = logCache[id].join('\n'); }
+  try { await loadLogs(id); } catch (e) { const b2 = document.getElementById('logs-' + id); if (b2) b2.textContent = 'خطأ: ' + e.message; }
 };
 window.startBot = async function (id) {
   try { await api('/api/bots', { method: 'POST', body: JSON.stringify({ action: 'start', id }) }); toast('✅ تم تشغيل البوت 24 ساعة'); }
@@ -125,6 +132,8 @@ window.delWebhook = async function (id) {
 async function refresh() {
   try { const d = await api('/api/bots'); bots = d.bots || []; render(); renderDb(d); }
   catch (e) { /* keep last state */ }
+  // refresh open log boxes in place (they stay visible and up to date)
+  for (const id of openLogs) { try { await loadLogs(id); } catch (e) {} }
 }
 
 function renderDb(d) {
