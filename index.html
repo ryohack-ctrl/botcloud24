@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BotCloud24 | سحابة بوتات تيليجرام وواتساب</title>
+<meta name="description" content="شغّل بوت تيليجرام وواتساب على مدار الساعة من جوالك.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🤖</text></svg>">
+<link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800;900&display=swap" rel="stylesheet">
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+:root{--bg:#070b14;--card:#0f172a;--card2:#111c33;--line:#1e2a45;--text:#e8eefc;--muted:#93a4c3;--accent:#6d5cff;--cyan:#00d4ff;--green:#22c55e;--red:#ef4444;--amber:#f59e0b}
+body{font-family:'Tajawal',system-ui,sans-serif;background:var(--bg);color:var(--text);line-height:1.7;padding-bottom:40px}
+.wrap{max-width:640px;margin:0 auto;padding:0 16px}
+header{position:sticky;top:0;background:rgba(7,11,20,.92);backdrop-filter:blur(12px);border-bottom:1px solid var(--line);z-index:10}
+.head-in{max-width:640px;margin:0 auto;padding:13px 16px;display:flex;align-items:center;gap:10px}
+.logo{font-weight:900;font-size:20px}
+.logo .accent{color:var(--cyan)}
+.live{margin-inline-start:auto;font-size:12.5px;color:var(--green);font-weight:800;display:flex;align-items:center;gap:6px}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--green);animation:pulse 1.6s infinite}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(34,197,94,.5)}70%{box-shadow:0 0 0 8px transparent}100%{box-shadow:0 0 0 0 transparent}}
+.hero{text-align:center;padding:38px 0 8px}
+.hero h1{font-size:32px;font-weight:900;line-height:1.4}
+.grad{background:linear-gradient(90deg,var(--cyan),var(--accent));-webkit-background-clip:text;background-clip:text;color:transparent}
+.hero p{color:var(--muted);margin-top:8px}
+.plat-cards{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:22px 0}
+.plat{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:20px 14px;text-align:center}
+.plat .ic{font-size:40px}
+.plat h3{margin:6px 0 2px;font-size:17px}
+.plat small{color:var(--muted);font-size:12.5px;display:block}
+.plat .st{font-size:12px;font-weight:800;margin-top:8px;display:inline-block;padding:3px 12px;border-radius:999px;background:rgba(34,197,94,.15);color:var(--green)}
+.section{margin-top:26px}
+.section h2{font-size:20px;font-weight:900;margin-bottom:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px}
+label{display:block;font-size:13px;font-weight:800;color:var(--muted);margin:12px 0 6px}
+label:first-child{margin-top:0}
+input,select,textarea{width:100%;background:var(--card2);border:1px solid var(--line);color:#fff;border-radius:12px;padding:12px 14px;font-family:inherit;font-size:15px}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--cyan)}
+textarea{resize:vertical;min-height:110px;font-family:monospace;direction:ltr;text-align:left;font-size:13px}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border-radius:13px;padding:13px 20px;font-weight:900;font-family:inherit;font-size:15px;cursor:pointer;border:1px solid transparent;width:100%;margin-top:16px}
+.btn-primary{background:linear-gradient(90deg,var(--accent),#8b5cf6);color:#fff}
+.btn-ghost{background:transparent;border-color:var(--line);color:var(--text)}
+.btn-sm{width:auto;margin-top:0;padding:9px 16px;font-size:13.5px}
+.bot{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:15px;margin-bottom:12px}
+.bot.running{border-color:rgba(34,197,94,.45)}
+.bot-top{display:flex;align-items:center;gap:10px}
+.bot .bic{font-size:28px;width:48px;height:48px;background:var(--card2);border:1px solid var(--line);border-radius:13px;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.bot h4{font-size:16px;font-weight:800}
+.bot .meta{color:var(--muted);font-size:12px}
+.tag{font-size:11px;font-weight:800;padding:2px 10px;border-radius:999px}
+.tag.on{background:rgba(34,197,94,.15);color:var(--green)}
+.tag.off{background:rgba(239,68,68,.15);color:var(--red)}
+.bot-stats{display:flex;gap:16px;margin-top:10px;font-size:12px;color:var(--muted);flex-wrap:wrap}
+.bot-stats b{color:#fff}
+.bot-actions{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+.abtn{border:1px solid var(--line);background:var(--card2);color:#fff;border-radius:10px;padding:8px 14px;font-family:inherit;font-weight:800;font-size:13px;cursor:pointer}
+.abtn.start{border-color:rgba(34,197,94,.5);color:var(--green)}
+.abtn.stop{border-color:rgba(245,158,11,.5);color:var(--amber)}
+.abtn.del{border-color:rgba(239,68,68,.4);color:var(--red)}
+.abtn.code{border-color:rgba(0,212,255,.4);color:var(--cyan)}
+.logs{background:#05080f;border:1px solid var(--line);border-radius:14px;padding:12px 14px;font-family:monospace;font-size:11.5px;direction:ltr;text-align:left;max-height:160px;overflow-y:auto;line-height:1.9;color:#94a3b8;margin-top:12px}
+.logs .ok{color:#22c55e}.logs .warn{color:#f59e0b}.logs .err{color:#ef4444}
+.empty{text-align:center;color:var(--muted);padding:26px 10px;border:1px dashed var(--line);border-radius:16px}
+.empty .eic{font-size:42px}
+.steps .step{display:flex;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:15px;margin-bottom:10px}
+.step .n{width:36px;height:36px;flex-shrink:0;border-radius:50%;background:linear-gradient(135deg,var(--accent),var(--cyan));display:flex;align-items:center;justify-content:center;font-weight:900}
+.step h4{font-size:15px}
+.step p{color:var(--muted);font-size:13.5px}
+.toast{position:fixed;bottom:20px;left:50%;transform:translate(-50%,120px);background:#111c33;border:1px solid var(--green);color:#fff;padding:13px 22px;border-radius:13px;font-weight:800;z-index:99;transition:.3s;max-width:92vw;text-align:center;font-size:14px}
+.toast.show{transform:translate(-50%,0)}
+.hidden{display:none!important}
+footer{text-align:center;color:#475569;font-size:13px;margin-top:36px}
+.hint{font-size:12px;color:var(--muted);margin-top:6px}
+</style>
+</head>
+<body>
+
+<header><div class="head-in">
+  <span style="font-size:24px">☁️</span><span class="logo">BotCloud<span class="accent">24</span></span>
+  <span class="live"><span class="dot"></span> البوتات تعمل الآن</span>
+</div></header>
+
+<div class="wrap">
+  <section class="hero">
+    <h1>بوتك شغال <span class="grad">24 ساعة</span><br>من جوالك، بدون ترمكس 📱</h1>
+    <p>سحابة تشغّل بوتات تيليجرام وواتساب على مدار الساعة.<br>أضف البوت، حط التوكن، وانساه — بيشتغل لحاله.</p>
+  </section>
+
+  <div class="plat-cards">
+    <div class="plat"><div class="ic">✈️</div><h3>Telegram</h3><small>بوتات تيليجرام</small><span class="st" id="stTelegram">● جاهز للتشغيل</span></div>
+    <div class="plat"><div class="ic">🟢</div><h3>WhatsApp</h3><small>بوتات واتساب</small><span class="st" id="stWhatsapp">● جاهز للتشغيل</span></div>
+  </div>
+
+  <section class="section">
+    <h2>🤖 أضف بوت جديد</h2>
+    <form class="card" id="addForm">
+      <label>اسم البوت</label>
+      <input id="fName" required placeholder="مثال: بوت ردود واتساب">
+      <div class="row2">
+        <div>
+          <label>النوع</label>
+          <select id="fPlatform">
+            <option value="telegram">✈️ تيليجرام</option>
+            <option value="whatsapp">🟢 واتساب</option>
+          </select>
+        </div>
+        <div>
+          <label>التشغيل</label>
+          <select id="fAuto">
+            <option value="1">▶️ شغّله فوراً 24 ساعة</option>
+            <option value="0">⏸️ أضفه بدون تشغيل</option>
+          </select>
+        </div>
+      </div>
+      <label>التوكن (Token)</label>
+      <input id="fToken" placeholder="الصق توكن البوت هنا...">
+      <p class="hint">تيليجرام: من @BotFather ← /newbot. واتساب: من منصة Meta أو مكتبة البوت.</p>
+      <label>كود البوت (اختياري — بايثون)</label>
+      <textarea id="fCode" placeholder="# الصق كود البوت هنا (Python) — اتركه فاضي لو تبغى الكود الجاهز"></textarea>
+      <button class="btn btn-primary" type="submit">☁️ نشر وتشغيل 24 ساعة</button>
+    </form>
+  </section>
+
+  <section class="section">
+    <h2>📋 بوتاتي <span id="botCount" style="color:var(--muted);font-size:14px"></span></h2>
+    <div id="botsList"></div>
+    <div id="emptyState" class="empty"><div class="eic">🤖</div><p>ما عندك بوتات بعد.<br>أضف أول بوت من النموذج فوق 👆</p></div>
+  </section>
+
+  <section class="section steps">
+    <h2>🚀 كيف تشغّلها؟ 3 خطوات</h2>
+    <div class="step"><div class="n">1</div><div><h4>انشر الموقع على Vercel</h4><p>ادخل vercel.com ← Add New → Project ← ارفع ملف ZIP هذا ← Deploy. بيطلع لك رابط.</p></div></div>
+    <div class="step"><div class="n">2</div><div><h4>أضف البوت من جوالك</h4><p>افتح رابط موقعك، املأ النموذج: الاسم + النوع + التوكن، واضغط «نشر وتشغيل».</p></div></div>
+    <div class="step"><div class="n">3</div><div><h4>خلاص — يشتغل 24 ساعة</h4><p>السحابة تشغّل البوت وتعيد تشغيله تلقائياً لو وقف. شوف اللوجز من نفس الصفحة.</p></div></div>
+  </section>
+
+  <footer>☁️ BotCloud24 — سحابة بوتات تيليجرام وواتساب • © 2027</footer>
+</div>
+
+<div id="toast" class="toast"></div>
+<script src="app.js"></script>
+</body>
+</html>
