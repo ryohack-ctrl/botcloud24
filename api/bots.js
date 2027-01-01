@@ -380,6 +380,8 @@ function makeLog(bot) {
     bot.logs = bot.logs || [];
     bot.logs.push(line);
     if (bot.logs.length > 200) bot.logs = bot.logs.slice(-200);
+    // Persist immediately (fire-and-forget) so terminal logs survive
+    // the serverless function returning and show up in the bot card.
     saveBots(currentBots).catch(() => {});
   };
 }
@@ -460,6 +462,7 @@ async function startBot(bot) {
   runningLoops.set(bot.id, state);
   bot._stop = false; bot.running = true; bot.startedAt = Date.now();
   const log = makeLog(bot);
+  log('🖥️ الطرفية: جارٍ تجهيز بيئة التشغيل...');
   // refresh code from GitHub on every start (always latest version)
   try {
     const fetched = await fetchBotCode(bot.owner, bot.repo, bot.branch || 'main', bot.entry_file || '');
@@ -471,6 +474,7 @@ async function startBot(bot) {
       log(`🐙 تم سحب آخر نسخة من GitHub: ${fetched.file} (${fetched.code.length} حرف)`);
     }
   } catch (e) { log('⚠️ تعذر تحديث الكود من GitHub: ' + e.message); }
+  await saveBots(currentBots).catch(() => {});
   telegramLoop(bot, log)
     .catch(e => log('💥 انهيار: ' + e.message))
     .finally(async () => {
