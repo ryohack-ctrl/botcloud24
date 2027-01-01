@@ -100,6 +100,13 @@ footer{text-align:center;color:#475569;font-size:13px;margin-top:36px}
 
   <div class="dbbar" id="dbBar">🗄️ جارٍ فحص قاعدة البيانات...</div>
 
+  <details class="card" style="margin-top:14px">
+    <summary style="cursor:pointer;font-weight:900;font-size:15px">🔒 مفتاح الإدارة (حماية السحابة) — اختياري</summary>
+    <p class="hint" style="margin-top:8px">لو فعّلت <code>BC24_ADMIN_KEY</code> في Vercel، حط نفس المفتاح هنا (يُحفظ في جوالك فقط) — بدونه ما يقدر أحد ينشئ أو يحذف أو يوقف بوتاتك. لو ما فعّلته في Vercel، اترك الخانة فاضية.</p>
+    <input id="fAdminKey" type="password" placeholder="مفتاح الإدارة" style="margin-top:8px">
+    <button type="button" class="abtn log" id="btnSaveKey" style="width:100%;margin-top:8px">💾 حفظ المفتاح في هذا الجوال</button>
+  </details>
+
   <section class="section">
     <h2>🤖 أضف بوت تيليجرام من GitHub</h2>
     <form class="card" id="addForm">

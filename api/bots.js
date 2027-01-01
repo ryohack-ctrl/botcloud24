@@ -8,6 +8,27 @@ const KEY = 'botcloud24:telegram-bots:v2';
 const CANDIDATES = ['bot.py', 'main.py', 'index.js', 'main.js', 'bot.js', 'app.py'];
 const engine = require('../lib/engine');
 
+// ---------------- security: admin key ----------------
+// If BC24_ADMIN_KEY is set in Vercel env, every mutating API call must send
+// it as header "x-admin-key" (the dashboard sends it from localStorage).
+// Reading (GET list) stays open so the page loads fast; create/start/stop/
+// delete/setwebhook require the key. Without the env var, behaviour is
+// unchanged (open) — set it in Vercel to lock the cloud down.
+const ADMIN_KEY = process.env.BC24_ADMIN_KEY || '';
+function isAuthed(req, body) {
+  if (!ADMIN_KEY) return true;
+  const h = req.headers && (req.headers['x-admin-key'] || req.headers['X-Admin-Key']);
+  if (h && h === ADMIN_KEY) return true;
+  if (body && body.admin_key && body.admin_key === ADMIN_KEY) return true;
+  return false;
+}
+function timingSafeEq(a, b) {
+  if (!a || !b || a.length !== b.length) return false;
+  let r = 0;
+  for (let i = 0; i < a.length; i++) r |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return r === 0;
+}
+
 // ---------------- storage ----------------
 async function kvCmd(...args) {
   if (!KV_URL || !KV_TOKEN) return null;
@@ -21,14 +42,34 @@ async function kvCmd(...args) {
   return j.result;
 }
 let memBots = null;
+let botsCache = null; let botsCacheAt = 0; const BOTS_CACHE_TTL = 5000;
 async function loadBots() {
+  const now = Date.now();
+  if (botsCache && (now - botsCacheAt) < BOTS_CACHE_TTL) return botsCache;
   if (KV_URL) { const raw = await kvCmd('GET', KEY); return raw ? JSON.parse(raw) : []; }
   if (!memBots) memBots = [];
-  return memBots;
+  botsCache = memBots; botsCacheAt = now;
+  return botsCache;
 }
+let saveTimer = null; let savePending = null;
 async function saveBots(bots) {
-  if (KV_URL) await kvCmd('SET', KEY, JSON.stringify(bots));
-  else memBots = bots;
+  botsCache = bots; botsCacheAt = Date.now();
+  if (!KV_URL) { memBots = bots; return; }
+  // debounce: coalesce bursts of log writes into one KV write per 800ms
+  savePending = bots;
+  if (saveTimer) return;
+  saveTimer = setTimeout(async () => {
+    saveTimer = null;
+    const toSave = savePending; savePending = null;
+    try { await kvCmd('SET', KEY, JSON.stringify(toSave)); } catch (e) {}
+  }, 800);
+  if (saveTimer.unref) saveTimer.unref();
+}
+async function flushBots(bots) {
+  botsCache = bots; botsCacheAt = Date.now();
+  if (!KV_URL) { memBots = bots; return; }
+  if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
+  await kvCmd('SET', KEY, JSON.stringify(bots));
 }
 
 // ---------------- GitHub fetch ----------------
@@ -540,8 +581,12 @@ async function stopBot(bot) {
 }
 
 function baseUrl(req) {
-  const host = (req && req.headers && (req.headers['x-forwarded-host'] || req.headers.host)) || 'botcloud24.vercel.app';
-  return `https://${host}`;
+  // SECURITY: only trust the host when it looks like our own domain.
+  // (x-forwarded-host can be spoofed by clients on some setups.)
+  const raw = (req && req.headers && (req.headers['x-forwarded-host'] || req.headers.host)) || '';
+  const host = String(raw).split(',')[0].trim().toLowerCase();
+  const ok = host === 'botcloud24.vercel.app' || host.endsWith('.vercel.app') || host === 'localhost' || host.startsWith('localhost:');
+  return `https://${ok ? host : 'botcloud24.vercel.app'}`;
 }
 function webhookUrl(req, bot) {
   // Permanent public HTTPS URL for this bot — like an ngrok/Cloudflare tunnel,
@@ -566,7 +611,7 @@ function publicBot(b, req) {
 module.exports = async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Admin-Key');
   if (req.method === 'OPTIONS') return res.status(204).end();
 
   try {
@@ -580,13 +625,20 @@ module.exports = async (req, res) => {
         if (!b) return res.status(404).json({ error: 'البوت غير موجود' });
         return res.json({ bot: { ...publicBot(b, req), logs: b.logs || [] } });
       }
-      return res.json({ bots: currentBots.map(b => publicBot(b, req)), storage: KV_URL ? 'vercel-kv' : 'memory' });
+      return res.json({ bots: currentBots.map(b => publicBot(b, req)), storage: KV_URL ? 'vercel-kv' : 'memory', secured: !!ADMIN_KEY });
     }
 
     if (req.method === 'POST') {
       let body = req.body || {};
       if (typeof body === 'string') { try { body = JSON.parse(body); } catch { body = {}; } }
+      // size guard: reject oversized bodies (abuse protection)
+      try { if (JSON.stringify(body).length > 200000) return res.status(413).json({ error: 'الطلب كبير جداً' }); } catch (e) {}
       const { action } = body;
+      // SECURITY: mutating actions need the admin key when one is configured
+      const mutating = ['create', 'start', 'stop', 'delete', 'setwebhook', 'delwebhook'].includes(action);
+      if (mutating && ADMIN_KEY && !timingSafeEq(String(req.headers['x-admin-key'] || (body && body.admin_key) || ''), ADMIN_KEY)) {
+        return res.status(401).json({ error: '🔒 تحتاج مفتاح الإدارة — ضعه في خانة «مفتاح الإدارة» بالصفحة' });
+      }
 
       if (action === 'create') {
         const parsed = parseRepo(body.repo);
@@ -594,6 +646,7 @@ module.exports = async (req, res) => {
         const name = (body.name || parsed.repo).trim().slice(0, 60);
         const branch = (body.branch || 'main').trim() || 'main';
         const entryFile = String(body.entry_file || body.file || '').trim();
+        if (entryFile.length > 300) return res.status(400).json({ error: 'اسم ملف التشغيل طويل جداً' });
         const fetched = await fetchBotCode(parsed.owner, parsed.repo, branch, entryFile);
         if (!fetched) {
           return res.status(400).json({ error: 'ما لقيت أي ملف كود داخل المستودع. تأكد أن المستودع Public وفيه ملفات بايثون أو جافاسكربت (أي اسم كان)' });
@@ -611,9 +664,9 @@ module.exports = async (req, res) => {
           created_at: Date.now()
         };
         currentBots.unshift(bot);
-        await saveBots(currentBots);
+        await flushBots(currentBots);
         await startBot(bot);
-        await saveBots(currentBots);
+        await flushBots(currentBots);
         return res.status(201).json({ bot: publicBot(bot, req) });
       }
 
@@ -628,12 +681,12 @@ module.exports = async (req, res) => {
       const bot = currentBots.find(x => x.id === body.id);
       if (!bot) return res.status(404).json({ error: 'البوت غير موجود' });
 
-      if (action === 'start') { await startBot(bot); await saveBots(currentBots); return res.json({ bot: publicBot(bot, req) }); }
-      if (action === 'stop') { await stopBot(bot); await saveBots(currentBots); return res.json({ bot: publicBot(bot, req) }); }
+      if (action === 'start') { await startBot(bot); await flushBots(currentBots); return res.json({ bot: publicBot(bot, req) }); }
+      if (action === 'stop') { await stopBot(bot); await flushBots(currentBots); return res.json({ bot: publicBot(bot, req) }); }
       if (action === 'delete') {
         await stopBot(bot);
         currentBots = currentBots.filter(x => x.id !== bot.id);
-        await saveBots(currentBots);
+        await flushBots(currentBots);
         return res.json({ ok: true });
       }
       if (action === 'setwebhook') {
@@ -646,7 +699,7 @@ module.exports = async (req, res) => {
         const d = await r.json().catch(() => ({}));
         if (!d.ok) return res.status(502).json({ error: (d.description || 'Telegram رفض الويب هوك') });
         makeLog(bot)(`🔗 تم تفعيل Webhook: ${url}`);
-        await saveBots(currentBots);
+        await flushBots(currentBots);
         return res.json({ ok: true, webhook_url: url });
       }
       if (action === 'delwebhook') {
@@ -654,7 +707,7 @@ module.exports = async (req, res) => {
           await fetch(`https://api.telegram.org/bot${bot.token}/deleteWebhook`).catch(() => {});
         }
         makeLog(bot)('🔗 تم إيقاف Webhook — رجعنا Polling');
-        await saveBots(currentBots);
+        await flushBots(currentBots);
         return res.json({ ok: true });
       }
       return res.status(400).json({ error: 'action غير معروف' });

@@ -16,11 +16,26 @@ function toast(msg, ok = true) {
   t._h = setTimeout(() => t.classList.remove('show'), 3600);
 }
 async function api(path, opts = {}) {
-  const res = await fetch(path, { headers: { 'Content-Type': 'application/json' }, ...opts });
+  const headers = { 'Content-Type': 'application/json', ...(opts.headers || {}) };
+  const savedKey = localStorage.getItem('bc24_admin_key') || '';
+  if (savedKey) headers['X-Admin-Key'] = savedKey;
+  const res = await fetch(path, { ...opts, headers });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || ('خطأ ' + res.status));
   return data;
 }
+// admin key box: load saved key + save button
+try {
+  const saved = localStorage.getItem('bc24_admin_key') || '';
+  const keyInput = document.getElementById('fAdminKey');
+  if (keyInput && saved) keyInput.value = saved;
+  const saveBtn = document.getElementById('btnSaveKey');
+  if (saveBtn) saveBtn.addEventListener('click', () => {
+    const v = (keyInput.value || '').trim();
+    if (v) localStorage.setItem('bc24_admin_key', v); else localStorage.removeItem('bc24_admin_key');
+    toast(v ? '✅ تم حفظ مفتاح الإدارة في هذا الجوال' : '✅ تم مسح المفتاح');
+  });
+} catch (e) {}
 
 function render() {
   document.getElementById('botsList').innerHTML = bots.map(b => `
