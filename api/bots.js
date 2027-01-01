@@ -108,14 +108,33 @@ async function fetchBotCode(owner, repo, branchHint, chosenFile) {
       const clean = String(chosenFile).trim().replace(/^\//, '');
       const chosenCode = await ghText(`${base}/${clean}`);
       if (chosenCode && chosenCode.length > 10) {
-        // still hunt the token in .env / config files alongside it
-        const extra = [];
-        for (const cand of ['.env', 'config.json', 'config.py', 'config.js', 'config.txt']) {
-          if (cand === clean) continue;
-          const c = await ghText(`${base}/${cand}`);
-          if (c && c.length > 3) extra.push({ path: cand, code: c });
+        // TOKEN HUNT (auto): the entry file is chosen by the user, but the
+        // token is hunted automatically across EVERY file in the repo —
+        // priority: entry file -> .env -> config -> any other file.
+        const huntFiles = [{ path: clean, code: chosenCode }];
+        try {
+          const tree2 = await ghJson(`https://api.github.com/repos/${owner}/${repo}/git/trees/${encodeURIComponent(branch)}?recursive=1`);
+          if (tree2 && tree2.tree) {
+            const tokenPaths = tree2.tree
+              .filter(t => t.type === 'blob' && t.path !== clean
+                && /\.(py|js|mjs|cjs|env|json|ini|txt|ya?ml|toml|cfg|conf)$/i.test(t.path) || /(^|\/)\.env(\..*)?$/i.test(t.path))
+              .filter(t => !/(^|\/)(\.git|node_modules|__pycache__|venv|\.venv|tests?)\//i.test(t.path))
+              .sort((a, b) => tokenHuntRank(a.path) - tokenHuntRank(b.path) || (b.size || 0) - (a.size || 0))
+              .slice(0, 20);
+            for (const tp of tokenPaths) {
+              const c = await ghText(`${base}/${tp.path}`);
+              if (c && c.length > 3) huntFiles.push({ path: tp.path, code: c });
+            }
+          }
+        } catch (e) { /* tree unavailable: fall back to classic token files */ }
+        if (huntFiles.length === 1) {
+          for (const cand of ['.env', 'config.json', 'config.py', 'config.js', 'config.txt', 'config.ini']) {
+            if (cand === clean) continue;
+            const c = await ghText(`${base}/${cand}`);
+            if (c && c.length > 3) huntFiles.push({ path: cand, code: c });
+          }
         }
-        const hunt = huntTokenInFiles([{ path: clean, code: chosenCode }, ...extra]);
+        const hunt = huntTokenInFiles(huntFiles, clean);
         const best = { file: clean, code: chosenCode, branch };
         if (hunt.token) { best.token = hunt.token; best.tokenSource = hunt.source; }
         return best;
@@ -202,12 +221,19 @@ function extractToken(code) {
 
 // Token hunt priority: main run file -> .env -> config files -> any file.
 // Returns { token, source } or { token: '' }.
-function huntTokenInFiles(files) {
+function tokenHuntRank(path) {
+  const name = path.toLowerCase().split('/').pop();
+  if (name === '.env' || name.startsWith('.env.')) return 0;
+  if (/config/.test(name)) return 1;
+  if (/\.(py|js|mjs|cjs)$/.test(name)) return 2;
+  return 3; // txt/json/ini/any text
+}
+function huntTokenInFiles(files, entryFile) {
   // files: [{ path, code }]
   const rank = (path) => {
+    if (entryFile && path === entryFile) return -1; // user's chosen entry file first
     const p = path.toLowerCase(), name = p.split('/').pop();
-    if (/^(main|bot|app|run|start|index)\.(py|js|mjs|cjs)$/.test(name)) return 0; // main run file
-    if (/^(server)\.(py|js|mjs|cjs)$/.test(name)) return 0; // main run file (server.js)
+    if (/^(server|main|bot|app|run|start|index)\.(py|js|mjs|cjs)$/.test(name)) return 0; // main run file
     if (name === '.env' || name.startsWith('.env.')) return 1;
     if (/config/.test(name)) return 2;
     if (/\.(py|js|mjs|cjs)$/.test(name)) return 3;
