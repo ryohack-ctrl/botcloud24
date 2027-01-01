@@ -124,6 +124,39 @@ function renderDb(d) {
   }
 }
 
+document.getElementById('btnListFiles').addEventListener('click', async () => {
+  const repo = document.getElementById('fRepo').value.trim();
+  if (!repo) { toast('❌ الصق رابط مستودع GitHub أولاً', false); return; }
+  const btn = document.getElementById('btnListFiles');
+  btn.disabled = true; btn.textContent = '⏳ جارٍ جلب ملفات المستودع...';
+  try {
+    const d = await api('/api/bots', {
+      method: 'POST',
+      body: JSON.stringify({ action: 'listfiles', repo, branch: document.getElementById('fBranch').value.trim() || 'main' })
+    });
+    const sel = document.getElementById('fEntryFile');
+    sel.innerHTML = '';
+    if (!d.files || !d.files.length) {
+      toast('❌ ما لقيت ملفات تشغيل (.py/.js) في هذا المستودع', false);
+    } else {
+      d.files.forEach((f, i) => {
+        const o = document.createElement('option');
+        o.value = f.path;
+        o.textContent = f.path + (f.suggested ? ' ⭐ مقترح' : '');
+        if (f.suggested || i === 0) o.selected = true;
+        sel.appendChild(o);
+      });
+      sel.classList.remove('hidden');
+      const suggested = d.files.find(f => f.suggested);
+      toast('✅ اختر ملف التشغيل الرئيسي من القائمة — المقترح: ' + (suggested ? suggested.path : d.files[0].path));
+    }
+  } catch (err) { toast('❌ ' + err.message, false); }
+  btn.disabled = false; btn.textContent = '🔍 جلب ملفات المستودع';
+});
+document.getElementById('fEntryFile').addEventListener('change', e => {
+  document.getElementById('fEntryFileManual').value = e.target.value;
+});
+
 document.getElementById('addForm').addEventListener('submit', async e => {
   e.preventDefault();
   const btn = document.getElementById('submitBtn');
@@ -136,11 +169,13 @@ document.getElementById('addForm').addEventListener('submit', async e => {
         name: document.getElementById('fName').value.trim(),
         repo: document.getElementById('fRepo').value.trim(),
         branch: document.getElementById('fBranch').value.trim() || 'main',
+        entry_file: document.getElementById('fEntryFileManual').value.trim() || document.getElementById('fEntryFile').value || '',
         needs_link: document.getElementById('fNeedsLink').checked
       })
     });
     toast('🚀 تم سحب البوت من GitHub وتشغيله!');
     e.target.reset();
+    document.getElementById('fEntryFile').classList.add('hidden');
   } catch (err) { toast('❌ ' + err.message, false); }
   btn.disabled = false; btn.textContent = '☁️ سحب من GitHub وتشغيل 24 ساعة';
   refresh();

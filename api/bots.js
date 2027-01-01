@@ -53,14 +53,45 @@ function scoreBotCode(path, code) {
   if (/telegram/i.test(code)) s += 40;
   if (/getUpdates|polling|Bot\(|TelegramBot|aiohttp|requests\.|urllib/i.test(code)) s += 25;
   if (/bot|main|app|run|start/i.test(name)) s += 15;
+  if (/server|index/i.test(name)) s += 15;
   if (path.split('/').length === 1) s += 5; // root files preferred
   if (code.length > 200) s += 5;
   return s;
 }
-async function fetchBotCode(owner, repo, branchHint) {
+function rankEntryPath(p) {
+  const name = p.split('/').pop().toLowerCase();
+  if (/^(server|main|bot|app|run|start|index)\.(py|js|mjs|cjs)$/.test(name)) return 0;
+  if (/server|main|bot|app/i.test(name)) return 1;
+  return 2;
+}
+async function listRepoFiles(owner, repo, branchHint) {
+  const branches = [];
+  const addB = b => { if (b && !branches.includes(b)) branches.push(b); };
+  addB(branchHint);
+  try { const info = await ghJson(`https://api.github.com/repos/${owner}/${repo}`); if (info && info.default_branch) addB(info.default_branch); } catch (e) {}
+  addB('main'); addB('master');
+  for (const branch of branches) {
+    try {
+      const tree = await ghJson(`https://api.github.com/repos/${owner}/${repo}/git/trees/${encodeURIComponent(branch)}?recursive=1`);
+      if (tree && tree.tree) {
+        const files = tree.tree
+          .filter(t => t.type === 'blob' && /\.(py|js|mjs|cjs)$/i.test(t.path)
+            && !/(^|\/)(\.git|node_modules|__pycache__|venv|\.venv|tests?)\//i.test(t.path)
+            && !/(^|\/)test_/i.test(t.path))
+          .map(t => ({ path: t.path, size: t.size || 0, suggested: rankEntryPath(t.path) === 0 }))
+          .sort((a, b) => rankEntryPath(a.path) - rankEntryPath(b.path) || b.size - a.size);
+        if (files.length) return { files, branch };
+      }
+    } catch (e) {}
+  }
+  return { files: [], branch: branchHint || 'main' };
+}
+
+async function fetchBotCode(owner, repo, branchHint, chosenFile) {
   // Generic discovery: read EVERY file in the repo and pick the bot file
   // automatically — any name (shadow.py, telegram_bot.py, src/x.js ...),
   // any folder, no fixed filenames needed.
+  // If the user picked the entry file (e.g. server.js), fetch exactly that file first.
   const branches = [];
   const addBranch = b => { if (b && !branches.includes(b)) branches.push(b); };
   addBranch(branchHint);
@@ -72,6 +103,24 @@ async function fetchBotCode(owner, repo, branchHint) {
 
   for (const branch of branches) {
     const base = `https://raw.githubusercontent.com/${owner}/${repo}/${branch}`;
+    // 0) User-chosen entry file wins over auto-discovery
+    if (chosenFile) {
+      const clean = String(chosenFile).trim().replace(/^\//, '');
+      const chosenCode = await ghText(`${base}/${clean}`);
+      if (chosenCode && chosenCode.length > 10) {
+        // still hunt the token in .env / config files alongside it
+        const extra = [];
+        for (const cand of ['.env', 'config.json', 'config.py', 'config.js', 'config.txt']) {
+          if (cand === clean) continue;
+          const c = await ghText(`${base}/${cand}`);
+          if (c && c.length > 3) extra.push({ path: cand, code: c });
+        }
+        const hunt = huntTokenInFiles([{ path: clean, code: chosenCode }, ...extra]);
+        const best = { file: clean, code: chosenCode, branch };
+        if (hunt.token) { best.token = hunt.token; best.tokenSource = hunt.source; }
+        return best;
+      }
+    }
     // 1) list all files in the repo (recursive tree)
     let paths = [];
     try {
@@ -99,10 +148,10 @@ async function fetchBotCode(owner, repo, branchHint) {
     paths.sort((a, b) => {
       const rankPath = (p) => {
         const name = p.split('/').pop().toLowerCase();
-        if (/^(main|bot|app|run|start|index)\.(py|js|mjs|cjs)$/.test(name)) return 0; // main run file first
+        if (/^(server|main|bot|app|run|start|index)\.(py|js|mjs|cjs)$/.test(name)) return 0; // main run file first
         if (name === '.env' || name.startsWith('.env.')) return 1;
         if (/config/.test(name)) return 2;
-        if (/bot|main|app/i.test(name)) return 3;
+        if (/server|bot|main|app/i.test(name)) return 3;
         return 4;
       };
       return rankPath(a.path) - rankPath(b.path) || b.size - a.size;
@@ -158,6 +207,7 @@ function huntTokenInFiles(files) {
   const rank = (path) => {
     const p = path.toLowerCase(), name = p.split('/').pop();
     if (/^(main|bot|app|run|start|index)\.(py|js|mjs|cjs)$/.test(name)) return 0; // main run file
+    if (/^(server)\.(py|js|mjs|cjs)$/.test(name)) return 0; // main run file (server.js)
     if (name === '.env' || name.startsWith('.env.')) return 1;
     if (/config/.test(name)) return 2;
     if (/\.(py|js|mjs|cjs)$/.test(name)) return 3;
@@ -257,7 +307,7 @@ async function startBot(bot) {
   const log = makeLog(bot);
   // refresh code from GitHub on every start (always latest version)
   try {
-    const fetched = await fetchBotCode(bot.owner, bot.repo, bot.branch || 'main');
+    const fetched = await fetchBotCode(bot.owner, bot.repo, bot.branch || 'main', bot.entry_file || '');
     if (fetched) {
       bot.file = fetched.file; bot.code = fetched.code.slice(0, 50000);
       const t = extractToken(fetched.code);
@@ -340,7 +390,8 @@ module.exports = async (req, res) => {
         if (!parsed) return res.status(400).json({ error: 'رابط GitHub غير صحيح — الصق رابط المستودع كامل' });
         const name = (body.name || parsed.repo).trim().slice(0, 60);
         const branch = (body.branch || 'main').trim() || 'main';
-        const fetched = await fetchBotCode(parsed.owner, parsed.repo, branch);
+        const entryFile = String(body.entry_file || body.file || '').trim();
+        const fetched = await fetchBotCode(parsed.owner, parsed.repo, branch, entryFile);
         if (!fetched) {
           return res.status(400).json({ error: 'ما لقيت أي ملف كود داخل المستودع. تأكد أن المستودع Public وفيه ملفات بايثون أو جافاسكربت (أي اسم كان)' });
         }
@@ -348,7 +399,7 @@ module.exports = async (req, res) => {
         const bot = {
           id: Math.random().toString(36).slice(2, 10),
           name, owner: parsed.owner, repo: parsed.repo, branch,
-          file: fetched.file, code: fetched.code.slice(0, 50000), token,
+          file: fetched.file, entry_file: entryFile, code: fetched.code.slice(0, 50000), token,
           tokenSource: fetched.tokenSource || fetched.file,
           needs_link: body.needs_link === true || codeNeedsLink(fetched.code),
           running: false, startedAt: null, accumulated: 0, restarts: 0,
@@ -361,6 +412,14 @@ module.exports = async (req, res) => {
         await startBot(bot);
         await saveBots(currentBots);
         return res.status(201).json({ bot: publicBot(bot, req) });
+      }
+
+      if (action === 'listfiles') {
+        const parsed = parseRepo(body.repo);
+        if (!parsed) return res.status(400).json({ error: 'رابط GitHub غير صحيح — الصق رابط المستودع كامل' });
+        const branch = (body.branch || 'main').trim() || 'main';
+        const r = await listRepoFiles(parsed.owner, parsed.repo, branch);
+        return res.json({ files: r.files, branch: r.branch });
       }
 
       const bot = currentBots.find(x => x.id === body.id);
