@@ -1,5 +1,4 @@
-// BotCloud24 (simple) — mobile UI talking to /api/bots on Vercel
-const PLAT = { telegram: { icon: '✈️', label: 'تيليجرام' }, whatsapp: { icon: '🟢', label: 'واتساب' } };
+// BotCloud24 (Telegram-from-GitHub) — mobile UI -> /api/bots
 let bots = [];
 
 function fmt(sec) {
@@ -14,7 +13,7 @@ function toast(msg, ok = true) {
   const t = document.getElementById('toast');
   t.textContent = msg; t.style.borderColor = ok ? 'var(--green)' : 'var(--red)';
   t.classList.add('show'); clearTimeout(t._h);
-  t._h = setTimeout(() => t.classList.remove('show'), 3400);
+  t._h = setTimeout(() => t.classList.remove('show'), 3600);
 }
 async function api(path, opts = {}) {
   const res = await fetch(path, { headers: { 'Content-Type': 'application/json' }, ...opts });
@@ -24,38 +23,31 @@ async function api(path, opts = {}) {
 }
 
 function render() {
-  document.getElementById('botsList').innerHTML = bots.map(b => {
-    const p = PLAT[b.platform] || PLAT.telegram;
-    return `
+  document.getElementById('botsList').innerHTML = bots.map(b => `
     <article class="bot ${b.running ? 'running' : ''}">
       <div class="bot-top">
-        <div class="bic">${p.icon}</div>
+        <div class="bic">✈️</div>
         <div style="flex:1">
           <h4>${esc(b.name)} <span class="tag ${b.running ? 'on' : 'off'}">${b.running ? '● يعمل' : '● متوقف'}</span></h4>
-          <div class="meta">${p.label} • ⏱️ ${fmt(b.uptime_sec)} ${b.restarts ? '• 🔄 ' + b.restarts : ''}</div>
+          <div class="meta">🐙 ${esc(b.repo || '')} ${b.file ? '• 📄 ' + esc(b.file) : ''}</div>
         </div>
       </div>
       <div class="bot-stats">
-        <span>💻 CPU <b>${b.running ? (b.cpu || 0) + '%' : '—'}</b></span>
-        <span>🧠 RAM <b>${b.running ? (b.ram_mb || 0) + ' MB' : '—'}</b></span>
-        <span>🔑 التوكن <b>${b.has_token ? 'محفوظ ✓' : 'غير موجود'}</b></span>
+        <span>⏱️ تشغيل <b>${fmt(b.uptime_sec)}</b></span>
+        <span>🔑 التوكن <b>${b.has_token ? 'وجدته في الكود ✓' : 'غير موجود ✗'}</b></span>
+        ${b.restarts ? `<span>🔄 إعادة تشغيل <b>${b.restarts}</b></span>` : ''}
       </div>
       <div class="bot-actions">
         ${b.running
           ? `<button class="abtn stop" onclick="stopBot('${b.id}')">⏸️ إيقاف</button>`
           : `<button class="abtn start" onclick="startBot('${b.id}')">▶️ تشغيل 24 ساعة</button>`}
-        <button class="abtn code" onclick="toggleLogs('${b.id}')">📜 اللوجز</button>
+        <button class="abtn log" onclick="toggleLogs('${b.id}')">📜 اللوجز</button>
         <button class="abtn del" onclick="deleteBot('${b.id}')">🗑️ حذف</button>
       </div>
       <div class="logs hidden" id="logs-${b.id}">جارٍ تحميل اللوجز...</div>
-    </article>`;
-  }).join('');
+    </article>`).join('');
   document.getElementById('emptyState').classList.toggle('hidden', bots.length > 0);
   document.getElementById('botCount').textContent = bots.length ? `(${bots.length})` : '';
-  const tg = bots.filter(b => b.platform === 'telegram' && b.running).length;
-  const wa = bots.filter(b => b.platform === 'whatsapp' && b.running).length;
-  document.getElementById('stTelegram').textContent = tg ? `● ${tg} يعمل الآن` : '● جاهز للتشغيل';
-  document.getElementById('stWhatsapp').textContent = wa ? `● ${wa} يعمل الآن` : '● جاهز للتشغيل';
 }
 
 window.toggleLogs = async function (id) {
@@ -65,10 +57,8 @@ window.toggleLogs = async function (id) {
   try {
     const d = await api(`/api/bots?id=${id}`);
     const lines = (d.bot && d.bot.logs) || [];
-    box.innerHTML = lines.length
-      ? lines.slice().reverse().map(l => `<div>${esc(l)}</div>`).join('')
-      : 'لا توجد لوجز بعد — شغّل البوت.';
-  } catch (e) { box.innerHTML = 'خطأ: ' + esc(e.message); }
+    box.textContent = lines.length ? lines.slice().reverse().join('\n') : 'لا توجد لوجز بعد — شغّل البوت.';
+  } catch (e) { box.textContent = 'خطأ: ' + e.message; }
 };
 window.startBot = async function (id) {
   try { await api('/api/bots', { method: 'POST', body: JSON.stringify({ action: 'start', id }) }); toast('✅ تم تشغيل البوت 24 ساعة'); }
@@ -81,8 +71,8 @@ window.stopBot = async function (id) {
   refresh();
 };
 window.deleteBot = async function (id) {
-  if (!confirm('حذف البوت نهائياً؟')) return;
-  try { await api('/api/bots', { method: 'POST', body: JSON.stringify({ action: 'delete', id }) }); toast('🗑️ تم حذف البوت'); }
+  if (!confirm('حذف البوت من السحابة؟ (ملفاته على GitHub ما تتأثر)')) return;
+  try { await api('/api/bots', { method: 'POST', body: JSON.stringify({ action: 'delete', id }) }); toast('🗑️ تم حذف البوت من السحابة'); }
   catch (e) { toast('❌ ' + e.message, false); }
   refresh();
 };
@@ -94,19 +84,22 @@ async function refresh() {
 
 document.getElementById('addForm').addEventListener('submit', async e => {
   e.preventDefault();
-  const body = {
-    action: 'create',
-    name: document.getElementById('fName').value.trim(),
-    platform: document.getElementById('fPlatform').value,
-    token: document.getElementById('fToken').value.trim(),
-    code: document.getElementById('fCode').value.trim(),
-    autostart: document.getElementById('fAuto').value === '1'
-  };
+  const btn = document.getElementById('submitBtn');
+  btn.disabled = true; btn.textContent = '⏳ جارٍ السحب من GitHub...';
   try {
-    await api('/api/bots', { method: 'POST', body: JSON.stringify(body) });
-    toast('🚀 تم نشر البوت على السحابة!');
+    await api('/api/bots', {
+      method: 'POST',
+      body: JSON.stringify({
+        action: 'create',
+        name: document.getElementById('fName').value.trim(),
+        repo: document.getElementById('fRepo').value.trim(),
+        branch: document.getElementById('fBranch').value.trim() || 'main'
+      })
+    });
+    toast('🚀 تم سحب البوت من GitHub وتشغيله!');
     e.target.reset();
   } catch (err) { toast('❌ ' + err.message, false); }
+  btn.disabled = false; btn.textContent = '☁️ سحب من GitHub وتشغيل 24 ساعة';
   refresh();
 });
 
