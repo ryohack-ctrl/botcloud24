@@ -269,9 +269,21 @@ async function importNpm(name) {
   return mod;
 }
 async function fetchRepoFiles(owner, repo, branch) {
-  const tree = await ghJson(`https://api.github.com/repos/${owner}/${repo}/git/trees/${encodeURIComponent(branch)}?recursive=1`);
+  let tree = null;
+  const branches = [];
+  const addB = b => { if (b && !branches.includes(b)) branches.push(b); };
+  addB(branch);
+  try { const info = await ghJson(`https://api.github.com/repos/${owner}/${repo}`); if (info && info.default_branch) addB(info.default_branch); } catch (e) {}
+  addB('main'); addB('master');
+  let usedBranch = branch;
+  for (const b of branches) {
+    try {
+      const t = await ghJson(`https://api.github.com/repos/${owner}/${repo}/git/trees/${encodeURIComponent(b)}?recursive=1`);
+      if (t && t.tree && t.tree.length) { tree = t; usedBranch = b; break; }
+    } catch (e) {}
+  }
   if (!tree || !tree.tree) return null;
-  const base = `https://raw.githubusercontent.com/${owner}/${repo}/${branch}`;
+  const base = `https://raw.githubusercontent.com/${owner}/${repo}/${usedBranch}`;
   const files = {};
   for (const t of tree.tree) {
     if (t.type !== 'blob') continue;
