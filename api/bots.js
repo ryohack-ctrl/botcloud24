@@ -6,6 +6,7 @@ const KV_URL = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL
 const KV_TOKEN = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN || '';
 const KEY = 'botcloud24:telegram-bots:v2';
 const CANDIDATES = ['bot.py', 'main.py', 'index.js', 'main.js', 'bot.js', 'app.py'];
+const engine = require('../lib/engine');
 
 // ---------------- storage ----------------
 async function kvCmd(...args) {
@@ -466,14 +467,22 @@ async function telegramLoop(bot, log) {
   }
   log(`✈️ بوت «${bot.name}» بدأ من GitHub (${bot.file}) — كودك يعمل كما هو، الأوامر من برمجتك`);
   try {
-    // Cloud terminal: pull the whole repo, install libraries from
-    // package.json / requirements.txt, then run the chosen entry file.
-    // Fallback: the simple single-file runner for tiny helper-style bots.
-    try {
-      await terminalRun(bot, log);
-    } catch (termErr) {
-      log('⚠️ الطرفية تعذرت (' + termErr.message + ') — أجرب المشغّل البسيط...');
+    // Cloud terminal (lib/engine.js): pull the WHOLE repo, install the
+    // libraries from package.json / requirements.txt, then run the chosen
+    // entry file with its real libraries. Webhook updates are routed to
+    // the bot's own handlers by api/webhook.js via the same engine.
+    const runner = await engine.setupRunner(bot, log, webhookUrl(null, bot));
+    if (!runner) {
+      log('⚠️ الطرفية تعذرت — أجرب المشغّل البسيط...');
       await runUserCode(bot, log);
+      return;
+    }
+    if (runner.telegramBot && runner.telegramBot.options && runner.telegramBot.options.polling) {
+      // polling bots keep receiving updates inside the engine runner
+      while (!bot._stop) await new Promise(r => setTimeout(r, 5000));
+    } else {
+      log('⏳ الطرفية: البوت جاهز — بانتظار رسائل تيليجرام على رابط السحابة...');
+      while (!bot._stop) await new Promise(r => setTimeout(r, 5000));
     }
   } catch (e) {
     log('❌ خطأ في كود البوت: ' + e.message);
@@ -517,6 +526,7 @@ async function startBot(bot) {
 
 async function stopBot(bot) {
   bot._stop = true; bot.running = false;
+  try { engine.stopRunner(bot.id); } catch (e) {}
   const st = runningLoops.get(bot.id);
   if (st) st.stop = true;
   if (bot.startedAt) { bot.accumulated = (bot.accumulated || 0) + (Date.now() - bot.startedAt) / 1000; bot.startedAt = null; }

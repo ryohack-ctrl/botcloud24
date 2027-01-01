@@ -5,6 +5,7 @@
 const KV_URL = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL || '';
 const KV_TOKEN = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN || '';
 const KEY = 'botcloud24:telegram-bots:v2';
+const engine = require('../lib/engine');
 
 async function kvCmd(...args) {
   if (!KV_URL || !KV_TOKEN) return null;
@@ -62,10 +63,24 @@ module.exports = async (req, res) => {
       if (bot.logs.length > 200) bot.logs = bot.logs.slice(-200);
       await saveBots(bots);
 
-      // No built-in commands: forward the raw update to the user's own code
-      // on GitHub (their handlers decide the replies, like on Termux).
-      if (typeof bot.__onUpdate === 'function') {
-        try { await bot.__onUpdate(update); } catch (e) { /* user code error */ }
+      // Route the update into the bot's OWN code via the cloud terminal:
+      // setupRunner pulls the whole repo, installs its libraries, and runs
+      // the chosen entry file — then the update hits the bot's handlers.
+      const host = (req.headers && (req.headers['x-forwarded-host'] || req.headers.host)) || 'botcloud24.vercel.app';
+      const whUrl = `https://${host}/api/webhook?bot=${bot.id}`;
+      const log = (m) => {
+        bot.logs = bot.logs || [];
+        bot.logs.push(`[${new Date().toLocaleTimeString('en-GB')}] ${m}`);
+        if (bot.logs.length > 200) bot.logs = bot.logs.slice(-200);
+        saveBots(bots).catch(() => {});
+      };
+      try {
+        const handled = await engine.processUpdate(bot, update, log, whUrl);
+        if (!handled && typeof bot.__onUpdate === 'function') {
+          try { await bot.__onUpdate(update); } catch (e) { /* user code error */ }
+        }
+      } catch (e) {
+        log('❌ الطرفية: ' + e.message);
       }
     }
     return res.json({ ok: true });
