@@ -95,8 +95,12 @@ module.exports = async (req, res) => {
     const msg = update.message || update.edited_message;
     if (!msg || typeof msg !== 'object') return res.json({ ok: true });
 
-    // respond to Telegram IMMEDIATELY, process in background (no lag on retry)
-    res.json({ ok: true });
+    // NOTE: on Vercel the function is frozen as soon as the response is
+    // sent, so background work after res.json() often never runs (this is
+    // why the bot stopped replying). Use waitUntil when available, else
+    // process FIRST and reply afterwards.
+    let waitUntilFn = null;
+    try { waitUntilFn = require('@vercel/functions').waitUntil; } catch (e) {}
 
     const text = typeof msg.text === 'string' ? msg.text.trim().slice(0, 4000) : '';
     const fromName = (msg.from && typeof msg.from.first_name === 'string') ? msg.from.first_name.slice(0, 60) : '';
@@ -118,14 +122,25 @@ module.exports = async (req, res) => {
     };
 
     // Route into the bot's OWN code via the terminal (cached runner = instant)
-    try {
-      const handled = await engine.processUpdate(bot, update, log, whUrl);
-      if (!handled && typeof bot.__onUpdate === 'function') {
-        try { await bot.__onUpdate(update); } catch (e) { /* user code error */ }
+    const work = (async () => {
+      try {
+        const handled = await engine.processUpdate(bot, update, log, whUrl);
+        if (!handled && typeof bot.__onUpdate === 'function') {
+          try { await bot.__onUpdate(update); } catch (e) { /* user code error */ }
+        }
+      } catch (e) {
+        log('❌ الطرفية: ' + e.message);
       }
-    } catch (e) {
-      log('❌ الطرفية: ' + e.message);
+      // flush logs to KV before the function can be frozen/terminated
+      if (KV_URL && KV_TOKEN) { try { await kvCmd('SET', KEY, JSON.stringify(bots)); } catch (e) {} }
+    })();
+    if (waitUntilFn) {
+      res.json({ ok: true });
+      waitUntilFn(work);
+      return;
     }
+    await work;
+    if (!res.headersSent) res.json({ ok: true });
     return;
   } catch (e) {
     if (!res.headersSent) return res.status(500).json({ error: e.message });

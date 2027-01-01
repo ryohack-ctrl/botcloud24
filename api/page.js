@@ -57,7 +57,7 @@ async function findBotForPlatform(platform, pinnedId) {
   const candidates = pinnedId ? bots.filter(b => b.id === pinnedId) : bots;
   for (const bot of candidates) {
     if (!bot.owner || !bot.repo) continue;
-    const files = await engine.fetchRepoFiles(bot.owner, bot.repo, bot.branch || 'main');
+    const files = await engine.fetchRepoFiles(bot.owner, bot.repo, bot.branch || 'main', bot.entry_file || bot.file);
     if (files && files[`pages/${platform}.html`] !== undefined) return { bot, bots, files };
   }
   return { bot: null, bots, files: null };
