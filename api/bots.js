@@ -481,7 +481,10 @@ async function telegramLoop(bot, log) {
       // polling bots keep receiving updates inside the engine runner
       while (!bot._stop) await new Promise(r => setTimeout(r, 5000));
     } else {
-      log('⏳ الطرفية: البوت جاهز — بانتظار رسائل تيليجرام على رابط السحابة...');
+      // Webhook bots: the runner is ready and api/webhook.js routes every
+      // Telegram update into the bot's own handlers. Keep this loop alive
+      // so the supervisor doesn't think the bot died and restart it.
+      if (!bot._readyLogged) { bot._readyLogged = true; log('⏳ الطرفية: البوت جاهز — بانتظار رسائل تيليجرام على رابط السحابة...'); }
       while (!bot._stop) await new Promise(r => setTimeout(r, 5000));
     }
   } catch (e) {
@@ -493,6 +496,8 @@ async function telegramLoop(bot, log) {
 
 async function startBot(bot) {
   if (runningLoops.has(bot.id)) return;
+  if (bot._starting) return;
+  bot._starting = true;
   const state = { stop: false };
   runningLoops.set(bot.id, state);
   bot._stop = false; bot.running = true; bot.startedAt = Date.now();
@@ -510,6 +515,7 @@ async function startBot(bot) {
     }
   } catch (e) { log('⚠️ تعذر تحديث الكود من GitHub: ' + e.message); }
   await saveBots(currentBots).catch(() => {});
+  bot._starting = false;
   telegramLoop(bot, log)
     .catch(e => log('💥 انهيار: ' + e.message))
     .finally(async () => {
@@ -526,6 +532,7 @@ async function startBot(bot) {
 
 async function stopBot(bot) {
   bot._stop = true; bot.running = false;
+  bot._readyLogged = false;
   try { engine.stopRunner(bot.id); } catch (e) {}
   const st = runningLoops.get(bot.id);
   if (st) st.stop = true;
