@@ -71,9 +71,12 @@ function extractToken(code) {
     /BOT_TOKEN\s*=\s*["']([^"']+)["']/,
     /TELEGRAM_BOT_TOKEN\s*=\s*["']([^"']+)["']/,
     /TOKEN\s*=\s*["'](\d{6,}:[A-Za-z0-9_-]{20,})["']/,
-    /["'](\d{6,}:[A-Za-z0-9_-]{30,})["']/
+    /["'](\d{6,}:[A-Za-z0-9_-]{35,})["']/
   ];
-  for (const p of patterns) { const m = code.match(p); if (m) return m[1]; }
+  for (const p of patterns) {
+    const m = code.match(p);
+    if (m && /^\d{6,}:[A-Za-z0-9_-]{30,}$/.test(m[1])) return m[1];
+  }
   return '';
 }
 
