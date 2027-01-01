@@ -269,31 +269,53 @@ async function importNpm(name) {
   return mod;
 }
 async function fetchRepoFiles(owner, repo, branch) {
-  let tree = null;
-  const branches = [];
-  const addB = b => { if (b && !branches.includes(b)) branches.push(b); };
-  addB(branch);
-  try { const info = await ghJson(`https://api.github.com/repos/${owner}/${repo}`); if (info && info.default_branch) addB(info.default_branch); } catch (e) {}
-  addB('main'); addB('master');
-  let usedBranch = branch;
+  // Resolve the real default branch first (fast, single call)
+  let branches = [branch];
+  try {
+    const info = await ghJson(`https://api.github.com/repos/${owner}/${repo}`);
+    if (info && info.default_branch) branches = [info.default_branch, branch, 'main', 'master'].filter((v, i, a) => a.indexOf(v) === i && v);
+  } catch (e) {}
+  const okFile = (p, size) => {
+    if (/(^|\/)(\.git|node_modules|__pycache__|venv|\.venv)\//i.test(p)) return false;
+    if (size > 200000) return false;
+    const name = p.split('/').pop();
+    if (name === '.env' || name.startsWith('.env.')) return true;
+    return /\.(py|js|mjs|cjs|json|txt|ini|ya?ml|toml|html|css)$/i.test(p);
+  };
+  // 1) jsDelivr: fast CDN file list + parallel fetch, no GitHub rate limit
   for (const b of branches) {
     try {
-      const t = await ghJson(`https://api.github.com/repos/${owner}/${repo}/git/trees/${encodeURIComponent(b)}?recursive=1`);
-      if (t && t.tree && t.tree.length) { tree = t; usedBranch = b; break; }
+      const list = await ghJson(`https://data.jsdelivr.com/v1/package/gh/${owner}/${repo}@${encodeURIComponent(b)}/flat`);
+      if (list && list.files && list.files.length) {
+        const wanted = list.files.filter(f => okFile(f.name, f.size || 0)).slice(0, 40);
+        const entries = await Promise.all(wanted.map(async f => {
+          const code = await ghText(`https://cdn.jsdelivr.net/gh/${owner}/${repo}@${b}${f.name}`);
+          return code != null ? [f.name.replace(/^\//, ''), code] : null;
+        }));
+        const files = {};
+        entries.forEach(e => { if (e) files[e[0]] = e[1]; });
+        if (Object.keys(files).length) return files;
+      }
+    } catch (e) { /* try next branch / fallback */ }
+  }
+  // 2) GitHub Trees API fallback (raw.githubusercontent.com)
+  for (const b of branches) {
+    try {
+      const tree = await ghJson(`https://api.github.com/repos/${owner}/${repo}/git/trees/${encodeURIComponent(b)}?recursive=1`);
+      if (tree && tree.tree && tree.tree.length) {
+        const base = `https://raw.githubusercontent.com/${owner}/${repo}/${b}`;
+        const wanted = tree.tree.filter(t => t.type === 'blob' && okFile(t.path, t.size || 0)).slice(0, 40);
+        const entries = await Promise.all(wanted.map(async t => {
+          const code = await ghText(`${base}/${t.path}`);
+          return code != null ? [t.path, code] : null;
+        }));
+        const files = {};
+        entries.forEach(e => { if (e) files[e[0]] = e[1]; });
+        if (Object.keys(files).length) return files;
+      }
     } catch (e) {}
   }
-  if (!tree || !tree.tree) return null;
-  const base = `https://raw.githubusercontent.com/${owner}/${repo}/${usedBranch}`;
-  const files = {};
-  for (const t of tree.tree) {
-    if (t.type !== 'blob') continue;
-    if (/(^|\/)(\.git|node_modules|__pycache__|venv|\.venv)\//i.test(t.path)) continue;
-    if (t.size > 200000) continue; // skip huge files (images, locks...)
-    if (!/\.(py|js|mjs|cjs|json|env|txt|ini|ya?ml|toml|html|css)$/i.test(t.path) && t.path.split('/').pop() !== '.env' && !t.path.includes('.env.')) continue;
-    const code = await ghText(`${base}/${t.path}`);
-    if (code != null) files[t.path] = code;
-  }
-  return files;
+  return null;
 }
 function parseDeps(files) {
   const deps = { npm: [], pip: [] };
@@ -313,7 +335,6 @@ function makeRequire(files, log) {
   return function localRequire(spec) {
     // relative import -> another repo file (e.g. require("./config"))
     if (spec.startsWith('.')) {
-      const dir = '';
       let p = spec.replace(/^\.\//, '');
       const candidates = [p, p + '.js', p + '.json', p + '/index.js'];
       for (const c of candidates) {
@@ -325,7 +346,9 @@ function makeRequire(files, log) {
       throw new Error('ما لقيت الملف المطلوب داخل المستودع: ' + spec);
     }
     // bare import -> npm library installed by the terminal
-    throw Object.assign(new Error('NPM:' + spec), { npmName: spec });
+    const hit = npmCache[spec];
+    if (hit) return hit.default || hit;
+    throw new Error('مكتبة غير مثبتة بعد: ' + spec + ' — تأكد أنها في package.json');
   };
 }
 const moduleCache = {};
@@ -351,7 +374,7 @@ async function terminalRun(bot, log) {
   if (deps.npm.length) log('📦 الطرفية: تثبيت مكتبات npm من package.json: ' + deps.npm.join('، '));
   for (const spec of deps.npm) {
     const name = spec.replace(/@[^@]+$/, '');
-    try { await importNpm(name); log('✅ تم تثبيت مكتبة: ' + name); }
+    try { await importNpm(spec); log('✅ تم تثبيت مكتبة: ' + name); }
     catch (e) { log('⚠️ تعذر تثبيت مكتبة ' + name + ': ' + e.message); }
   }
   if (deps.pip.length) log('🐍 الطرفية: مكتبات بايثون المطلوبة (requirements.txt): ' + deps.pip.join('، ') + ' — السحابة توفر بدائلها المدمجة');
@@ -369,19 +392,10 @@ async function terminalRun(bot, log) {
   log('▶️ الطرفية: تشغيل ' + entry + ' كعملية حقيقية بمكتباتها...');
   const mod = { exports: {} };
   const code = files[entry];
-  // npm imports inside user code are routed to the installed libraries:
-  // we wrap require() so bare names resolve through the npm cache.
-  const wrapped = code.replace(/require\(\s*['"]([^'"]+)['"]\s*\)/g, (m, spec) => {
-    if (spec.startsWith('.') || spec.startsWith('/')) return m;
-    return `__npmRequire('${spec}')`;
-  });
-  const npmRequire = (name) => {
-    const hit = npmCache[name];
-    if (hit) return hit.default || hit;
-    throw new Error('مكتبة غير مثبتة بعد: ' + name + ' — تأكد أنها في package.json');
-  };
-  const fn = new Function('module', 'exports', 'require', '__npmRequire', '__filename', '__dirname', 'console', 'process', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'fetch', wrapped);
-  const result = fn(mod, mod.exports, makeRequire(files, log), npmRequire, entry, '', console, process, setTimeout, clearTimeout, setInterval, clearInterval, fetch);
+  // npm imports inside user code resolve through the terminal's installed
+  // libraries: makeRequire checks the npm cache for bare names.
+  const fn = new Function('module', 'exports', 'require', '__filename', '__dirname', 'console', 'process', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'fetch', code);
+  const result = fn(mod, mod.exports, makeRequire(files, log), entry, '', console, process, setTimeout, clearTimeout, setInterval, clearInterval, fetch);
   if (result && typeof result.then === 'function') await result;
   log('⏸️ الطرفية: انتهى تشغيل ' + entry);
 }
