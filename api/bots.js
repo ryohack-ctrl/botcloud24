@@ -42,10 +42,27 @@ async function ghText(url) {
   return await res.text();
 }
 async function fetchBotCode(owner, repo, branch) {
+  const base = `https://raw.githubusercontent.com/${owner}/${repo}/${branch}`;
+  // 1) root level first
   for (const file of CANDIDATES) {
-    const code = await ghText(`https://raw.githubusercontent.com/${owner}/${repo}/${branch}/${file}`);
+    const code = await ghText(`${base}/${file}`);
     if (code && code.length > 10) return { file, code };
   }
+  // 2) search one level deep via the GitHub trees API (e.g. example-telegram-bot/bot.py)
+  try {
+    const res = await fetch(`https://api.github.com/repos/${owner}/${repo}/git/trees/${encodeURIComponent(branch)}?recursive=1`,
+      { headers: { 'User-Agent': 'BotCloud24', Accept: 'application/vnd.github+json' } });
+    if (res.ok) {
+      const data = await res.json();
+      const hits = (data.tree || [])
+        .filter(t => t.type === 'blob' && CANDIDATES.includes(t.path.split('/').pop()))
+        .sort((a, b) => a.path.length - b.path.length);
+      for (const h of hits.slice(0, 3)) {
+        const code = await ghText(`${base}/${h.path}`);
+        if (code && code.length > 10) return { file: h.path, code };
+      }
+    }
+  } catch (e) { /* fall through */ }
   return null;
 }
 function extractToken(code) {
