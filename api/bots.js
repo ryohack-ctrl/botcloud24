@@ -78,7 +78,10 @@ async function fetchBotCode(owner, repo, branchHint) {
       const tree = await ghJson(`https://api.github.com/repos/${owner}/${repo}/git/trees/${encodeURIComponent(branch)}?recursive=1`);
       if (tree && tree.tree) {
         paths = tree.tree
-          .filter(t => t.type === 'blob' && /\.(py|js|mjs|cjs)$/i.test(t.path)
+          .filter(t => t.type === 'blob' && (/\.(py|js|mjs|cjs)$/i.test(t.path)
+            || /(^|\/)\.env(\..*)?$/i.test(t.path)
+            || /config\.(json|ini|txt|ya?ml|toml)$/i.test(t.path)
+            || /(^|\/)config\.(py|js)$/i.test(t.path))
             && !/(^|\/)(\.git|node_modules|__pycache__|venv|\.venv|tests?)\//i.test(t.path)
             && !/(^|\/)test_/i.test(t.path))
           .map(t => ({ path: t.path, size: t.size || 0 }));
@@ -94,18 +97,36 @@ async function fetchBotCode(owner, repo, branchHint) {
     }
     // 3) fetch the most promising files and score their content
     paths.sort((a, b) => {
-      const pa = /bot|main|app/i.test(a.path) ? 0 : 1, pb = /bot|main|app/i.test(b.path) ? 0 : 1;
-      return pa - pb || b.size - a.size;
+      const rankPath = (p) => {
+        const name = p.split('/').pop().toLowerCase();
+        if (/^(main|bot|app|run|start|index)\.(py|js|mjs|cjs)$/.test(name)) return 0; // main run file first
+        if (name === '.env' || name.startsWith('.env.')) return 1;
+        if (/config/.test(name)) return 2;
+        if (/bot|main|app/i.test(name)) return 3;
+        return 4;
+      };
+      return rankPath(a.path) - rankPath(b.path) || b.size - a.size;
     });
     let best = null;
-    for (const p of paths.slice(0, 8)) {
+    const fetchedFiles = [];
+    for (const p of paths.slice(0, 12)) {
       const code = await ghText(`${base}/${p.path}`);
       if (!code || code.length < 10) continue;
+      fetchedFiles.push({ path: p.path, code });
+      if (!/\.(py|js|mjs|cjs)$/i.test(p.path)) continue; // .env/config are token sources, not run files
       const sc = scoreBotCode(p.path, code);
       if (!best || sc > best.score) best = { file: p.path, code, branch, score: sc };
       if (sc >= 140) break; // clearly the bot file (token + telegram)
     }
-    if (best) return best;
+    if (best) {
+      // Token hunt: main file first, then .env, then config, then any file.
+      const hunt = huntTokenInFiles(fetchedFiles);
+      if (hunt.token) {
+        best.token = hunt.token;
+        best.tokenSource = hunt.source;
+      }
+      return best;
+    }
   }
   return null;
 }
@@ -114,6 +135,12 @@ function extractToken(code) {
   const patterns = [
     /BOT_TOKEN\s*=\s*["']([^"']+)["']/,
     /TELEGRAM_BOT_TOKEN\s*=\s*["']([^"']+)["']/,
+    // .env style: BOT_TOKEN=123456:ABC... (no quotes)
+    /(?:BOT_TOKEN|TELEGRAM_BOT_TOKEN|TELEGRAM_TOKEN)\s*=\s*["']?\s*(\d{6,}:[A-Za-z0-9_-]{20,})/,
+    // JSON config: "token": "123456:ABC..."
+    /"token"\s*:\s*"(\d{6,}:[A-Za-z0-9_-]{20,})"/i,
+    // generic TOKEN=... in .env / config text
+    /\bTOKEN\s*=\s*["']?\s*(\d{6,}:[A-Za-z0-9_-]{20,})/,
     /TOKEN\s*=\s*["'](\d{6,}:[A-Za-z0-9_-]{20,})["']/,
     /["'](\d{6,}:[A-Za-z0-9_-]{35,})["']/
   ];
@@ -122,6 +149,26 @@ function extractToken(code) {
     if (m && /^\d{6,}:[A-Za-z0-9_-]{30,}$/.test(m[1])) return m[1];
   }
   return '';
+}
+
+// Token hunt priority: main run file -> .env -> config files -> any file.
+// Returns { token, source } or { token: '' }.
+function huntTokenInFiles(files) {
+  // files: [{ path, code }]
+  const rank = (path) => {
+    const p = path.toLowerCase(), name = p.split('/').pop();
+    if (/^(main|bot|app|run|start|index)\.(py|js|mjs|cjs)$/.test(name)) return 0; // main run file
+    if (name === '.env' || name.startsWith('.env.')) return 1;
+    if (/config/.test(name)) return 2;
+    if (/\.(py|js|mjs|cjs)$/.test(name)) return 3;
+    return 4; // txt/json/ini/any text
+  };
+  const sorted = [...files].sort((a, b) => rank(a.path) - rank(b.path));
+  for (const f of sorted) {
+    const t = extractToken(f.code);
+    if (t) return { token: t, source: f.path };
+  }
+  return { token: '', source: '' };
 }
 
 // ---------------- Telegram engine ----------------
@@ -254,6 +301,7 @@ function publicBot(b, req) {
   return {
     id: b.id, name: b.name, repo: `${b.owner}/${b.repo}`, file: b.file || '',
     running: !!b.running, has_token: !!b.token,
+    token_source: b.tokenSource || '',
     needs_link: !!b.needs_link,
     webhook_url: b.needs_link ? webhookUrl(req, b) : '',
     uptime_sec: Math.round(up), restarts: b.restarts || 0,
@@ -296,14 +344,16 @@ module.exports = async (req, res) => {
         if (!fetched) {
           return res.status(400).json({ error: 'ما لقيت أي ملف كود داخل المستودع. تأكد أن المستودع Public وفيه ملفات بايثون أو جافاسكربت (أي اسم كان)' });
         }
-        const token = extractToken(fetched.code);
+        const token = fetched.token || extractToken(fetched.code);
         const bot = {
           id: Math.random().toString(36).slice(2, 10),
           name, owner: parsed.owner, repo: parsed.repo, branch,
           file: fetched.file, code: fetched.code.slice(0, 50000), token,
+          tokenSource: fetched.tokenSource || fetched.file,
           needs_link: body.needs_link === true || codeNeedsLink(fetched.code),
           running: false, startedAt: null, accumulated: 0, restarts: 0,
-          logs: [`🐙 تم سحب ${fetched.file} من github.com/${parsed.owner}/${parsed.repo} (${fetched.code.length} حرف)`],
+          logs: [`🐙 تم سحب ${fetched.file} من github.com/${parsed.owner}/${parsed.repo} (${fetched.code.length} حرف)`,
+                 fetched.token ? `🔑 التوكن وُجد في: ${fetched.tokenSource}` : '🔑 التوكن داخل ملف التشغيل الرئيسي'],
           created_at: Date.now()
         };
         currentBots.unshift(bot);

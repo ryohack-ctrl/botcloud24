@@ -34,7 +34,7 @@ function render() {
       </div>
       <div class="bot-stats">
         <span>⏱️ تشغيل <b>${fmt(b.uptime_sec)}</b></span>
-        <span>🔑 التوكن <b>${b.has_token ? 'وجدته في الكود ✓' : 'غير موجود ✗'}</b></span>
+        <span>🔑 التوكن <b>${b.has_token ? 'وجدته في الكود ✓' : 'غير موجود ✗'}</b>${b.token_source ? ` <small style="color:var(--muted)">(${esc(b.token_source)})</small>` : ''}</span>
         ${b.restarts ? `<span>🔄 إعادة تشغيل <b>${b.restarts}</b></span>` : ''}
       </div>
       <div class="bot-actions">
