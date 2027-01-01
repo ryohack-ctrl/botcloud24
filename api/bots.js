@@ -173,11 +173,22 @@ async function stopBot(bot) {
   if (bot.startedAt) { bot.accumulated = (bot.accumulated || 0) + (Date.now() - bot.startedAt) / 1000; bot.startedAt = null; }
 }
 
-function publicBot(b) {
+function baseUrl(req) {
+  const host = (req && req.headers && (req.headers['x-forwarded-host'] || req.headers.host)) || 'botcloud24.vercel.app';
+  return `https://${host}`;
+}
+function webhookUrl(req, bot) {
+  // Permanent public HTTPS URL for this bot — like an ngrok/Cloudflare tunnel,
+  // but stable forever because the site itself lives on Vercel.
+  return `${baseUrl(req)}/api/webhook?bot=${bot.id}`;
+}
+
+function publicBot(b, req) {
   const up = (b.accumulated || 0) + (b.running && b.startedAt ? (Date.now() - b.startedAt) / 1000 : 0);
   return {
     id: b.id, name: b.name, repo: `${b.owner}/${b.repo}`, file: b.file || '',
     running: !!b.running, has_token: !!b.token,
+    webhook_url: webhookUrl(req, b),
     uptime_sec: Math.round(up), restarts: b.restarts || 0,
     created_at: b.created_at
   };
@@ -199,9 +210,9 @@ module.exports = async (req, res) => {
       if (id) {
         const b = currentBots.find(x => x.id === id);
         if (!b) return res.status(404).json({ error: 'البوت غير موجود' });
-        return res.json({ bot: { ...publicBot(b), logs: b.logs || [] } });
+        return res.json({ bot: { ...publicBot(b, req), logs: b.logs || [] } });
       }
-      return res.json({ bots: currentBots.map(publicBot) });
+      return res.json({ bots: currentBots.map(b => publicBot(b, req)) });
     }
 
     if (req.method === 'POST') {
@@ -231,17 +242,38 @@ module.exports = async (req, res) => {
         await saveBots(currentBots);
         await startBot(bot);
         await saveBots(currentBots);
-        return res.status(201).json({ bot: publicBot(bot) });
+        return res.status(201).json({ bot: publicBot(bot, req) });
       }
 
       const bot = currentBots.find(x => x.id === body.id);
       if (!bot) return res.status(404).json({ error: 'البوت غير موجود' });
 
-      if (action === 'start') { await startBot(bot); await saveBots(currentBots); return res.json({ bot: publicBot(bot) }); }
-      if (action === 'stop') { await stopBot(bot); await saveBots(currentBots); return res.json({ bot: publicBot(bot) }); }
+      if (action === 'start') { await startBot(bot); await saveBots(currentBots); return res.json({ bot: publicBot(bot, req) }); }
+      if (action === 'stop') { await stopBot(bot); await saveBots(currentBots); return res.json({ bot: publicBot(bot, req) }); }
       if (action === 'delete') {
         await stopBot(bot);
         currentBots = currentBots.filter(x => x.id !== bot.id);
+        await saveBots(currentBots);
+        return res.json({ ok: true });
+      }
+      if (action === 'setwebhook') {
+        const url = webhookUrl(req, bot);
+        if (!bot.token) return res.status(400).json({ error: 'ما فيه توكن داخل كود البوت بعد' });
+        const r = await fetch(`https://api.telegram.org/bot${bot.token}/setWebhook`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url })
+        });
+        const d = await r.json().catch(() => ({}));
+        if (!d.ok) return res.status(502).json({ error: (d.description || 'Telegram رفض الويب هوك') });
+        makeLog(bot)(`🔗 تم تفعيل Webhook: ${url}`);
+        await saveBots(currentBots);
+        return res.json({ ok: true, webhook_url: url });
+      }
+      if (action === 'delwebhook') {
+        if (bot.token) {
+          await fetch(`https://api.telegram.org/bot${bot.token}/deleteWebhook`).catch(() => {});
+        }
+        makeLog(bot)('🔗 تم إيقاف Webhook — رجعنا Polling');
         await saveBots(currentBots);
         return res.json({ ok: true });
       }

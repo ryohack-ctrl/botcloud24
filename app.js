@@ -44,6 +44,17 @@ function render() {
         <button class="abtn log" onclick="toggleLogs('${b.id}')">📜 اللوجز</button>
         <button class="abtn del" onclick="deleteBot('${b.id}')">🗑️ حذف</button>
       </div>
+      <div class="whbox">
+        <div class="whlabel">🔗 رابط البوت الحقيقي (Webhook) — ثابت للأبد، مثل ngrok</div>
+        <div class="whrow">
+          <input class="whurl" readonly value="${esc(b.webhook_url || '')}" dir="ltr">
+          <button class="abtn log" onclick="copyWh('${b.id}')">📋 نسخ</button>
+        </div>
+        <div class="whrow">
+          <button class="abtn start" onclick="setWebhook('${b.id}')">🔗 تفعيل Webhook في تيليجرام</button>
+          <button class="abtn stop" onclick="delWebhook('${b.id}')">إيقاف Webhook</button>
+        </div>
+      </div>
       <div class="logs hidden" id="logs-${b.id}">جارٍ تحميل اللوجز...</div>
     </article>`).join('');
   document.getElementById('emptyState').classList.toggle('hidden', bots.length > 0);
@@ -73,6 +84,25 @@ window.stopBot = async function (id) {
 window.deleteBot = async function (id) {
   if (!confirm('حذف البوت من السحابة؟ (ملفاته على GitHub ما تتأثر)')) return;
   try { await api('/api/bots', { method: 'POST', body: JSON.stringify({ action: 'delete', id }) }); toast('🗑️ تم حذف البوت من السحابة'); }
+  catch (e) { toast('❌ ' + e.message, false); }
+  refresh();
+};
+
+window.copyWh = async function (id) {
+  const b = bots.find(x => x.id === id);
+  if (!b || !b.webhook_url) return;
+  try { await navigator.clipboard.writeText(b.webhook_url); toast('📋 تم نسخ الرابط الحقيقي'); }
+  catch (e) { prompt('انسخ الرابط:', b.webhook_url); }
+};
+window.setWebhook = async function (id) {
+  try {
+    const d = await api('/api/bots', { method: 'POST', body: JSON.stringify({ action: 'setwebhook', id }) });
+    toast('🔗 تم تفعيل Webhook — تيليجرام يرسل التحديثات على رابطك الآن');
+  } catch (e) { toast('❌ ' + e.message, false); }
+  refresh();
+};
+window.delWebhook = async function (id) {
+  try { await api('/api/bots', { method: 'POST', body: JSON.stringify({ action: 'delwebhook', id }) }); toast('🔗 تم إيقاف Webhook'); }
   catch (e) { toast('❌ ' + e.message, false); }
   refresh();
 };
