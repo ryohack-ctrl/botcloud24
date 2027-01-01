@@ -60,6 +60,8 @@ input:focus{outline:none;border-color:var(--cyan)}
 .whrow{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
 .whrow .abtn{flex:1;white-space:nowrap}
 .whurl{flex:1;min-width:0;background:#05080f;border:1px solid var(--line);color:var(--cyan);border-radius:10px;padding:9px 12px;font-family:monospace;font-size:12px}
+.checkrow{display:flex;align-items:center;gap:10px;background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:12px 14px;cursor:pointer;font-size:14px;color:var(--text)}
+.checkrow input{width:auto}
 .empty{text-align:center;color:var(--muted);padding:26px 10px;border:1px dashed var(--line);border-radius:16px}
 .empty .eic{font-size:42px}
 .steps .step{display:flex;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:15px;margin-bottom:10px}
@@ -101,6 +103,8 @@ footer{text-align:center;color:#475569;font-size:13px;margin-top:36px}
       <p class="hint">المستودع لازم يكون <b>Public</b> ويحتوي على ملف <code>bot.py</code> أو <code>main.py</code> أو <code>index.js</code> فيه كود البوت (التوكن داخل الكود كمتغير <code>BOT_TOKEN</code>).</p>
       <label>الفرع (Branch) — اختياري</label>
       <input id="fBranch" placeholder="main">
+      <label class="checkrow"><input type="checkbox" id="fNeedsLink"> 🔗 هذا البوت يحتاج رابط حقيقي (Webhook)</label>
+      <p class="hint">فعّلها بس إذا بوتك يحتاج رابط (مثل بوتات الويب هوك). الأوامر والردود كلها من كودك أنت على GitHub — السحابة تشغّل ملفاتك كما هي.</p>
       <button class="btn btn-primary" type="submit" id="submitBtn">☁️ سحب من GitHub وتشغيل 24 ساعة</button>
     </form>
   </section>
@@ -116,7 +120,7 @@ footer{text-align:center;color:#475569;font-size:13px;margin-top:36px}
     <div class="step"><div class="n">1</div><div><h4>أنشئ مستودع على GitHub</h4><p>ادخل github.com/new ← اكتب اسم البوت ← Public ← Create.</p></div></div>
     <div class="step"><div class="n">2</div><div><h4>ارفع ملفات البوت</h4><p>ارفع ملف <code>bot.py</code> (وبداخله التوكن: <code>BOT_TOKEN = "..."</code>) — أو <code>requirements.txt</code> لو تبغى مكتبات. شوف مثال كود جاهز في README المستودع.</p></div></div>
     <div class="step"><div class="n">3</div><div><h4>أضف الرابط هنا</h4><p>الصق رابط المستودع في النموذج فوق واضغط «سحب من GitHub وتشغيل» — السحابة تسحب الكود وتشغّله 24 ساعة، وتعيد تشغيله تلقائياً لو وقف.</p></div></div>
-    <div class="step"><div class="n">4</div><div><h4>رابط حقيقي لكل بوت 🔗</h4><p>كل بوت يطلع له رابط HTTPS ثابت مثل <code>botcloud24.vercel.app/api/webhook?bot=...</code> — هذا بديل ngrok/Cloudflare: ثابت للأبد وبدون تشغيل أي أداة. انسخه من بطاقة البوت، واضغط «تفعيل Webhook» عشان تيليجرام يرسل التحديثات على رابطك مباشرة.</p></div></div>
+    <div class="step"><div class="n">4</div><div><h4>رابط حقيقي — اختياري 🔗</h4><p>لو بوتك يحتاج رابط (Webhook)، فعّل خيار «يحتاج رابط» وقت الإضافة وبيطلع له رابط HTTPS ثابت مثل <code>botcloud24.vercel.app/api/webhook?bot=...</code> — بديل ngrok/Cloudflare ثابت للأبد. لو بوتك ما يحتاجه، اترك الخيار مطفي وما بيظهر له أي رابط.</p></div></div>
   </section>
 
   <footer>☁️ BotCloud24 — سحابة بوتات تيليجرام من GitHub • © 2027</footer>

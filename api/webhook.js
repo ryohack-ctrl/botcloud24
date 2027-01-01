@@ -56,17 +56,17 @@ module.exports = async (req, res) => {
 
     const msg = update.message || update.edited_message;
     if (msg && msg.text) {
-      const chat = msg.chat.id, text = msg.text.trim();
+      const text = msg.text.trim();
       bot.logs = bot.logs || [];
       bot.logs.push(`[${new Date().toLocaleTimeString('en-GB')}] 📩 (Webhook) ${msg.from.first_name || ''}: ${text.slice(0, 80)}`);
       if (bot.logs.length > 200) bot.logs = bot.logs.slice(-200);
       await saveBots(bots);
 
-      if (text === '/start') await tgSend(bot.token, chat, `👋 أهلاً! أنا «${bot.name}» — شغّال 24 ساعة على BotCloud24 ☁️\nاكتب /help للأوامر.`);
-      else if (text === '/help') await tgSend(bot.token, chat, 'الأوامر:\n/start — ترحيب\n/ping — اختبار\n/time — الوقت الآن');
-      else if (text === '/ping') await tgSend(bot.token, chat, '🏓 Pong! البوت شغال 24 ساعة ✅');
-      else if (text === '/time') await tgSend(bot.token, chat, '⏰ ' + new Date().toLocaleString('ar-SA'));
-      else await tgSend(bot.token, chat, `🤖 وصلتني: «${text}» — اكتب /help`);
+      // No built-in commands: forward the raw update to the user's own code
+      // on GitHub (their handlers decide the replies, like on Termux).
+      if (typeof bot.__onUpdate === 'function') {
+        try { await bot.__onUpdate(update); } catch (e) { /* user code error */ }
+      }
     }
     return res.json({ ok: true });
   } catch (e) {

@@ -44,7 +44,7 @@ function render() {
         <button class="abtn log" onclick="toggleLogs('${b.id}')">📜 اللوجز</button>
         <button class="abtn del" onclick="deleteBot('${b.id}')">🗑️ حذف</button>
       </div>
-      <div class="whbox">
+      ${b.needs_link ? `<div class="whbox">
         <div class="whlabel">🔗 رابط البوت الحقيقي (Webhook) — ثابت للأبد، مثل ngrok</div>
         <div class="whrow">
           <input class="whurl" readonly value="${esc(b.webhook_url || '')}" dir="ltr">
@@ -54,7 +54,7 @@ function render() {
           <button class="abtn start" onclick="setWebhook('${b.id}')">🔗 تفعيل Webhook في تيليجرام</button>
           <button class="abtn stop" onclick="delWebhook('${b.id}')">إيقاف Webhook</button>
         </div>
-      </div>
+      </div>` : ''}
       <div class="logs hidden" id="logs-${b.id}">جارٍ تحميل اللوجز...</div>
     </article>`).join('');
   document.getElementById('emptyState').classList.toggle('hidden', bots.length > 0);
@@ -123,7 +123,8 @@ document.getElementById('addForm').addEventListener('submit', async e => {
         action: 'create',
         name: document.getElementById('fName').value.trim(),
         repo: document.getElementById('fRepo').value.trim(),
-        branch: document.getElementById('fBranch').value.trim() || 'main'
+        branch: document.getElementById('fBranch').value.trim() || 'main',
+        needs_link: document.getElementById('fNeedsLink').checked
       })
     });
     toast('🚀 تم سحب البوت من GitHub وتشغيله!');

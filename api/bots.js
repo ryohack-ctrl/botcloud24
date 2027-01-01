@@ -100,40 +100,62 @@ function tgSend(token, chatId, text) {
   }).catch(() => {});
 }
 
+// The cloud never invents commands: it runs the user's own bot code from
+// GitHub as-is. The user's code reads Telegram updates through the helper
+// functions we expose (getUpdates/sendMessage), so /start, /help and every
+// other command come from the user's program — exactly like Termux.
+function runUserCode(bot, log) {
+  const code = bot.code || '';
+  const sandbox = {
+    console: { log: (...a) => log(a.join(' ')), error: (...a) => log(a.join(' ')) },
+    setTimeout, clearTimeout, setInterval, clearInterval,
+    fetch,
+    URL, URLSearchParams, Date, JSON, Math, Promise,
+    __getUpdates: async (offset = 0, timeout = 25) => {
+      const res = await fetch(`https://api.telegram.org/bot${bot.token}/getUpdates?timeout=${timeout}&offset=${offset}`);
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error((data && data.description) || ('HTTP ' + res.status));
+      return data.result || [];
+    },
+    __sendMessage: (chatId, text) => tgSend(bot.token, chatId, text),
+    __log: log,
+    __bot: { id: bot.id, name: bot.name, token: bot.token, webhook_url: bot.webhook_url || '' }
+  };
+  // User code patterns supported:
+  //   await getUpdates(offset)  /  await sendMessage(chatId, text)  (globals injected below)
+  const wrapped =
+    'const getUpdates = __getUpdates, sendMessage = __sendMessage, BOT = __bot;\n' +
+    'const fetch2 = fetch;\n' +
+    '(async () => {\n' + code + '\n})()';
+  const fn = new Function('__getUpdates', '__sendMessage', '__bot', 'fetch', 'console',
+    'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', wrapped);
+  return fn(sandbox.__getUpdates, sandbox.__sendMessage, sandbox.__bot, fetch,
+    sandbox.console, setTimeout, clearTimeout, setInterval, clearInterval);
+}
+
+// Detect whether the user's code needs a public webhook URL
+// (e.g. it mentions setWebhook / webhook / WEBHOOK_URL / flask app).
+function codeNeedsLink(code) {
+  if (!code) return false;
+  return /setWebhook|set_webhook|WEBHOOK|webhook_url|ngrok|cloudflare/i.test(code);
+}
+
 async function telegramLoop(bot, log) {
   const token = bot.token;
   if (!token) {
     log('❌ لم أجد توكن تيليجرام داخل كود GitHub. تأكد أن الكود فيه BOT_TOKEN = "توكنك"');
     return;
   }
-  log(`✈️ بوت «${bot.name}» بدأ من GitHub (${bot.file}) — يعمل 24 ساعة...`);
-  let offset = 0;
-  while (!bot._stop) {
-    try {
-      const res = await fetch(`https://api.telegram.org/bot${token}/getUpdates?timeout=25&offset=${offset}`);
-      const data = await res.json();
-      if (!res.ok || !data.ok) {
-        log(`⚠️ Telegram API: ${(data && data.description) || res.status} — إعادة محاولة بعد 5 ثوانٍ`);
-        await new Promise(r => setTimeout(r, 5000)); continue;
-      }
-      for (const u of data.result || []) {
-        offset = u.update_id + 1;
-        const msg = u.message || u.edited_message;
-        if (!msg || !msg.text) continue;
-        const chat = msg.chat.id, text = msg.text.trim();
-        log(`📩 ${msg.from.first_name || ''}: ${text.slice(0, 80)}`);
-        if (text === '/start') await tgSend(token, chat, `👋 أهلاً! أنا «${bot.name}» — شغّال 24 ساعة على BotCloud24 ☁️\nاكتب /help للأوامر.`);
-        else if (text === '/help') await tgSend(token, chat, 'الأوامر:\n/start — ترحيب\n/ping — اختبار\n/time — الوقت الآن');
-        else if (text === '/ping') await tgSend(token, chat, '🏓 Pong! البوت شغال 24 ساعة ✅');
-        else if (text === '/time') await tgSend(token, chat, '⏰ ' + new Date().toLocaleString('ar-SA'));
-        else await tgSend(token, chat, `🤖 وصلتني: «${text}» — اكتب /help`);
-      }
-    } catch (e) {
-      log('❌ خطأ: ' + e.message);
-      await new Promise(r => setTimeout(r, 3000));
-    }
+  log(`✈️ بوت «${bot.name}» بدأ من GitHub (${bot.file}) — كودك يعمل كما هو، الأوامر من برمجتك`);
+  try {
+    // Run the user's own code. If it is a polling bot it keeps running via
+    // getUpdates(); if it throws, the supervisor in startBot auto-restarts it.
+    await runUserCode(bot, log);
+  } catch (e) {
+    log('❌ خطأ في كود البوت: ' + e.message);
+    throw e;
   }
-  log('⏸️ تم إيقاف البوت');
+  if (!bot._stop) log('⏸️ انتهى كود البوت');
 }
 
 async function startBot(bot) {
@@ -188,7 +210,8 @@ function publicBot(b, req) {
   return {
     id: b.id, name: b.name, repo: `${b.owner}/${b.repo}`, file: b.file || '',
     running: !!b.running, has_token: !!b.token,
-    webhook_url: webhookUrl(req, b),
+    needs_link: !!b.needs_link,
+    webhook_url: b.needs_link ? webhookUrl(req, b) : '',
     uptime_sec: Math.round(up), restarts: b.restarts || 0,
     created_at: b.created_at
   };
@@ -234,6 +257,7 @@ module.exports = async (req, res) => {
           id: Math.random().toString(36).slice(2, 10),
           name, owner: parsed.owner, repo: parsed.repo, branch,
           file: fetched.file, code: fetched.code.slice(0, 50000), token,
+          needs_link: body.needs_link === true || codeNeedsLink(fetched.code),
           running: false, startedAt: null, accumulated: 0, restarts: 0,
           logs: [`🐙 تم سحب ${fetched.file} من github.com/${parsed.owner}/${parsed.repo} (${fetched.code.length} حرف)`],
           created_at: Date.now()
