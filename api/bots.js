@@ -235,7 +235,7 @@ module.exports = async (req, res) => {
         if (!b) return res.status(404).json({ error: 'البوت غير موجود' });
         return res.json({ bot: { ...publicBot(b, req), logs: b.logs || [] } });
       }
-      return res.json({ bots: currentBots.map(b => publicBot(b, req)) });
+      return res.json({ bots: currentBots.map(b => publicBot(b, req)), storage: KV_URL ? 'vercel-kv' : 'memory' });
     }
 
     if (req.method === 'POST') {

@@ -108,8 +108,20 @@ window.delWebhook = async function (id) {
 };
 
 async function refresh() {
-  try { const d = await api('/api/bots'); bots = d.bots || []; render(); }
+  try { const d = await api('/api/bots'); bots = d.bots || []; render(); renderDb(d); }
   catch (e) { /* keep last state */ }
+}
+
+function renderDb(d) {
+  const bar = document.getElementById('dbBar');
+  if (!bar) return;
+  if (d && d.storage === 'vercel-kv') {
+    bar.className = 'dbbar ok';
+    bar.textContent = '🗄️ قاعدة البيانات مفعّلة ✓ — بوتاتك محفوظة دائماً على Vercel KV';
+  } else {
+    bar.className = 'dbbar warn';
+    bar.textContent = '⚠️ قاعدة البيانات غير مفعّلة — البوتات مؤقتة وقد تختفي. فعّل Vercel KV من لوحة Vercel (Storage)';
+  }
 }
 
 document.getElementById('addForm').addEventListener('submit', async e => {
