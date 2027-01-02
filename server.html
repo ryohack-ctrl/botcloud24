@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BotCloud24 | سيرفر Baileys المنفصل</title>
+<meta name="description" content="إدارة بوتات واتساب Baileys الدائمة على سيرفرك المنفصل من نفس موقع السحابة.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🟢</text></svg>">
+<link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800;900&display=swap" rel="stylesheet">
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+:root{--bg:#070b14;--card:#0f172a;--card2:#111c33;--line:#1e2a45;--text:#e8eefc;--muted:#93a4c3;--cyan:#00d4ff;--green:#22c55e;--wa:#25d366;--red:#ef4444;--amber:#f59e0b}
+body{font-family:'Tajawal',system-ui,sans-serif;background:var(--bg);color:var(--text);line-height:1.7;padding-bottom:40px}
+.wrap{max-width:640px;margin:0 auto;padding:0 16px}
+header{position:sticky;top:0;background:rgba(7,11,20,.92);backdrop-filter:blur(12px);border-bottom:1px solid var(--line);z-index:10}
+.head-in{max-width:640px;margin:0 auto;padding:13px 16px;display:flex;align-items:center;gap:10px}
+.logo{font-weight:900;font-size:20px}.logo .accent{color:var(--cyan)}
+.live{margin-inline-start:auto;font-size:12.5px;color:var(--wa);font-weight:800;display:flex;align-items:center;gap:6px}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--wa);animation:pulse 1.6s infinite}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(37,211,102,.5)}70%{box-shadow:0 0 0 8px transparent}100%{box-shadow:0 0 0 0 transparent}}
+.hero{text-align:center;padding:30px 0 4px}
+.hero h1{font-size:28px;font-weight:900;line-height:1.5}
+.grad{background:linear-gradient(90deg,var(--wa),var(--cyan));-webkit-background-clip:text;background-clip:text;color:transparent}
+.hero p{color:var(--muted);margin-top:8px;font-size:14.5px}
+.section{margin-top:24px}
+.section h2{font-size:19px;font-weight:900;margin-bottom:12px;color:var(--wa)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px}
+label{display:block;font-size:13px;font-weight:800;color:var(--muted);margin:12px 0 6px}
+label:first-child{margin-top:0}
+input{width:100%;background:var(--card2);border:1px solid var(--line);color:#fff;border-radius:12px;padding:12px 14px;font-family:inherit;font-size:15px;direction:ltr;text-align:left}
+input:focus{outline:none;border-color:var(--wa)}
+.hint{font-size:12.5px;color:var(--muted);margin-top:6px}
+.hint code{background:var(--card2);border:1px solid var(--line);padding:1px 7px;border-radius:6px;color:var(--wa);font-size:11.5px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border-radius:13px;padding:14px 20px;font-weight:900;font-family:inherit;font-size:15px;cursor:pointer;border:1px solid transparent;width:100%;margin-top:16px;background:linear-gradient(90deg,#128c7e,#25d366);color:#fff}
+.btn:disabled{opacity:.55;cursor:wait}
+.bot{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:15px;margin-bottom:12px}
+.bot.running{border-color:rgba(37,211,102,.5)}
+.bot-top{display:flex;align-items:center;gap:10px}
+.bot .bic{font-size:26px;width:48px;height:48px;background:var(--card2);border:1px solid var(--line);border-radius:13px;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.bot h4{font-size:16px;font-weight:800}
+.bot .meta{color:var(--muted);font-size:12px}
+.tag{font-size:11px;font-weight:800;padding:2px 10px;border-radius:999px}
+.tag.on{background:rgba(37,211,102,.15);color:var(--wa)}
+.tag.off{background:rgba(239,68,68,.15);color:var(--red)}
+.tag.wait{background:rgba(245,158,11,.15);color:var(--amber)}
+.bot-stats{display:flex;gap:16px;margin-top:10px;font-size:12px;color:var(--muted);flex-wrap:wrap}
+.bot-stats b{color:#fff}
+.bot-actions{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+.abtn{border:1px solid var(--line);background:var(--card2);color:#fff;border-radius:10px;padding:8px 14px;font-family:inherit;font-weight:800;font-size:13px;cursor:pointer}
+.abtn.start{border-color:rgba(37,211,102,.5);color:var(--wa)}
+.abtn.stop{border-color:rgba(245,158,11,.5);color:var(--amber)}
+.abtn.del{border-color:rgba(239,68,68,.4);color:var(--red)}
+.abtn.log{border-color:rgba(0,212,255,.4);color:var(--cyan)}
+.logs{background:#05080f;border:1px solid var(--line);border-radius:14px;padding:12px 14px;font-family:monospace;font-size:11.5px;direction:ltr;text-align:left;max-height:190px;overflow-y:auto;line-height:1.9;color:#94a3b8;margin-top:12px;white-space:pre-wrap;word-break:break-all}
+.pairbox{margin-top:12px;background:var(--card2);border:1px dashed rgba(37,211,102,.5);border-radius:14px;padding:12px}
+.pairlabel{font-size:12.5px;font-weight:800;color:var(--wa);margin-bottom:6px}
+.paircode{font-family:monospace;font-size:24px;font-weight:900;letter-spacing:3px;text-align:center;background:#05080f;border:1px solid var(--line);border-radius:12px;padding:12px;color:var(--wa);direction:ltr}
+.whrow{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
+.whrow .abtn{flex:1}
+.empty{text-align:center;color:var(--muted);padding:26px 10px;border:1px dashed var(--line);border-radius:16px}
+.dbbar{margin-top:18px;background:var(--card2);border:1px solid var(--line);border-radius:13px;padding:11px 15px;font-size:13.5px;font-weight:800;text-align:center}
+.dbbar.ok{border-color:rgba(37,211,102,.5);color:var(--wa)}
+.dbbar.warn{border-color:rgba(245,158,11,.5);color:var(--amber)}
+.dbbar.bad{border-color:rgba(239,68,68,.5);color:var(--red)}
+.toast{position:fixed;bottom:20px;left:50%;transform:translate(-50%,120px);background:#111c33;border:1px solid var(--green);color:#fff;padding:13px 22px;border-radius:13px;font-weight:800;z-index:99;transition:.3s;max-width:92vw;text-align:center;font-size:14px}
+.toast.show{transform:translate(-50%,0)}
+.hidden{display:none!important}
+footer{text-align:center;color:#475569;font-size:13px;margin-top:36px}
+.steps .step{display:flex;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:15px;margin-bottom:10px}
+.step .n{width:36px;height:36px;flex-shrink:0;border-radius:50%;background:linear-gradient(135deg,#128c7e,var(--wa));display:flex;align-items:center;justify-content:center;font-weight:900}
+.step h4{font-size:15px}
+.step p{color:var(--muted);font-size:13.5px}
+.step code{background:var(--card2);border:1px solid var(--line);padding:1px 7px;border-radius:6px;color:var(--wa);font-size:12px}
+</style>
+</head>
+<body>
+<header><div class="head-in">
+  <span style="font-size:24px">☁️</span><span class="logo">BotCloud<span class="accent">24</span></span>
+  <span class="live"><span class="dot"></span> سيرفر Baileys المنفصل</span>
+</div></header>
+
+<div class="wrap">
+  <section class="hero">
+    <h1>سيرفر <span class="grad">Baileys المنفصل</span><br>من نفس موقع السحابة 🟢</h1>
+    <p>هذه الصفحة تدير بوتات واتساب الجلسة الدائمة على سيرفرك الخاص (VPS)<br>مباشرة من جوالك — بدون ما تفتح لوحة السيرفر لوحدها.</p>
+    <p style="margin-top:10px"><a href="./" style="color:var(--cyan);font-weight:800">← رجوع لموقع السحابة (تيليجرام + واتساب ويبهوك)</a></p>
+  </section>
+
+  <div class="dbbar warn" id="srvBar">🖥️ لم تُربط السحابة بالسيرفر بعد — عبّئ البيانات تحت</div>
+
+  <section class="section">
+    <h2>🔗 ربط السحابة بالسيرفر (مرة واحدة)</h2>
+    <form class="card" id="linkForm">
+      <label>رابط السيرفر المنفصل</label>
+      <input id="fSrvUrl" required placeholder="http://1.2.3.4:8080">
+      <p class="hint">هذا عنوان الـVPS حقك مع المنفذ <code>8080</code>. لو عندك نطاق + HTTPS حط رابطه (<code>https://...</code>) — أأمن وأفضل.</p>
+      <label>مفتاح السيرفر (BOTCLOUD_TOKEN)</label>
+      <input id="fSrvToken" type="password" required placeholder="المفتاح المطبوع عند تثبيت السيرفر">
+      <p class="hint">المفتاح موجود في ملف <code>.api-token</code> على السيرفر. يُحفظ <b>في جوالك فقط</b> (localStorage) ولا يمر عبر سيرفرات Vercel أبداً — المتصفح يكلم سيرفرك مباشرة.</p>
+      <button class="btn" type="submit" id="linkBtn">🔗 ربط وفحص الاتصال</button>
+    </form>
+  </section>
+
+  <section class="section">
+    <h2>🟢 أضف بوت واتساب Baileys على السيرفر</h2>
+    <form class="card" id="waForm">
+      <label>اسم البوت</label>
+      <input id="fName" required placeholder="MY-WA-BOT" style="direction:ltr">
+      <label>رابط مستودع GitHub لبوت الواتساب</label>
+      <input id="fRepo" required placeholder="https://github.com/username/my-wa-bot">
+      <p class="hint">المستودع لازم يكون <b>Public</b>. السيرفر يسحبه ويثبّت المكتبات الحقيقية (<code>npm install</code>) ويحفظ الجلسة على قرصه.</p>
+      <label>رقم الهاتف للربط بالكود (مع مفتاح الدولة — مثال 9665...)</label>
+      <input id="fPhone" placeholder="966500000000" style="direction:ltr">
+      <label>الفرع (Branch) — اختياري</label>
+      <input id="fBranch" placeholder="main">
+      <label>ملف التشغيل — اختياري (اتركه فاضي = اكتشاف تلقائي)</label>
+      <input id="fEntry" placeholder="server.js" style="direction:ltr">
+      <button class="btn" type="submit" id="submitBtn">🟢 سحب المستودع وتثبيت المكتبات والتشغيل</button>
+    </form>
+  </section>
+
+  <section class="section">
+    <h2>📋 بوتات السيرفر <span id="srvCount" style="color:var(--muted);font-size:14px"></span></h2>
+    <div id="botsList"></div>
+    <div id="emptyState" class="empty"><div style="font-size:42px">🟢</div><p>ما عندك بوتات على السيرفر بعد.<br>اربط السحابة بالسيرفر من النموذج فوق ثم أضف بوتك 👆</p></div>
+  </section>
+
+  <section class="section steps">
+    <h2>🚀 كيف تكتمل المنظومة؟</h2>
+    <div class="step"><div class="n">1</div><div><h4>السحابة (Vercel) — تيليجرام</h4><p>بوتات تيليجرام وواتساب الويبهوك تبقى كما هي على <code>botcloud24.vercel.app</code> — بدون سيرفر خاص.</p></div></div>
+    <div class="step"><div class="n">2</div><div><h4>السيرفر المنفصل (VPS) — Baileys</h4><p>جلسات واتساب الدائمة الحقيقية على سيرفرك: <code>github.com/ryohack-ctrl/botcloud24-server</code> — اربط مرة واحدة وتبقى الجلسة.</p></div></div>
+    <div class="step"><div class="n">3</div><div><h4>هذه الصفحة — الجسر</h4><p>تدير السيرفر المنفصل من نفس موقع السحابة: إضافة، تشغيل، لوجز، كود ربط للنسخ، فك ربط — كلها من الجوال.</p></div></div>
+  </section>
+
+  <footer>☁️ BotCloud24 — سحابة Vercel + سيرفر Baileys منفصل • © 2027</footer>
+</div>
+
+<div id="toast" class="toast"></div>
+<script>
+let srvBots = [];
+const openLogs = new Set();
+const logCache = {};
+function fmt(sec){sec=Math.max(0,Math.floor(sec||0));const h=String(Math.floor(sec/3600)).padStart(2,'0'),m=String(Math.floor((sec%3600)/60)).padStart(2,'0'),s=String(sec%60).padStart(2,'0');return `${h}:${m}:${s}`;}
+function esc(s){const d=document.createElement('div');d.textContent=s;return d.innerHTML;}
+function toast(msg,ok=true){const t=document.getElementById('toast');t.textContent=msg;t.style.borderColor=ok?'var(--green)':'var(--red)';t.classList.add('show');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('show'),3600);}
+
+function srvUrl(){ return (localStorage.getItem('bc24_srv_url')||'').replace(/\/+$/,''); }
+function srvToken(){ return localStorage.getItem('bc24_srv_token')||''; }
+function linked(){ return !!(srvUrl() && srvToken()); }
+
+async function srvApi(path, opts={}){
+  const base = srvUrl();
+  if(!base) throw new Error('اربط السحابة بالسيرفر أولاً من النموذج فوق');
+  const headers = {'Content-Type':'application/json', ...(opts.headers||{})};
+  const tok = srvToken();
+  if(tok) headers['X-API-Key'] = tok;
+  const res = await fetch(base + path, {...opts, headers});
+  const data = await res.json().catch(()=>({}));
+  if(!res.ok) throw new Error(data.error || ('خطأ السيرفر ' + res.status));
+  return data;
+}
+function setBar(cls, txt){ const b=document.getElementById('srvBar'); b.className='dbbar '+cls; b.textContent=txt; }
+
+async function pingServer(){
+  if(!linked()){ setBar('warn','🖥️ لم تُربط السحابة بالسيرفر بعد — عبّئ البيانات تحت'); return false; }
+  try{
+    const h = await srvApi('/api/health');
+    setBar('ok', '🖥️ السحابة مرتبطة بسيرفرك ✓ — واتساب Baileys: ' + (h.whatsapp ? 'جاهز' : 'غير متاح') + ' • بوتات شغالة: ' + (h.bots_running ?? '—'));
+    return true;
+  }catch(e){
+    setBar('bad','❌ ما قدرت أوصل للسيرفر: ' + e.message + ' — تأكد أن السيرفر شغال وأن الرابط والمنفذ صحيحان');
+    return false;
+  }
+}
+
+document.getElementById('linkForm').addEventListener('submit', async e=>{
+  e.preventDefault();
+  const url = document.getElementById('fSrvUrl').value.trim().replace(/\/+$/,'');
+  const tok = document.getElementById('fSrvToken').value.trim();
+  if(!/^https?:\/\//i.test(url)){ toast('❌ الرابط لازم يبدأ بـ http:// أو https://', false); return; }
+  localStorage.setItem('bc24_srv_url', url);
+  localStorage.setItem('bc24_srv_token', tok);
+  const btn = document.getElementById('linkBtn');
+  btn.disabled = true; btn.textContent = '⏳ جارٍ فحص الاتصال بالسيرفر...';
+  const ok = await pingServer();
+  btn.disabled = false; btn.textContent = '🔗 ربط وفحص الاتصال';
+  if(ok){ toast('✅ تم ربط السحابة بسيرفرك'); refresh(); }
+  else toast('❌ فشل الاتصال — راجع الرابط والمفتاح', false);
+});
+
+function stateTag(b){
+  const st=(b.wa_status&&b.wa_status.state)||'';
+  if(b.wa_status&&b.wa_status.linked)return '<span class="tag on">● مرتبطة ✓</span>';
+  if(st==='awaiting_pairing')return '<span class="tag wait">● بانتظار الربط</span>';
+  if(b.running)return '<span class="tag on">● يعمل</span>';
+  return '<span class="tag off">● متوقف</span>';
+}
+function render(){
+  document.getElementById('botsList').innerHTML=srvBots.map(b=>{
+    const ws=b.wa_status||{};
+    const pairHtml=(ws.pairing_code||ws.qr)?`<div class="pairbox">
+      <div class="pairlabel">🔗 كود ربط واتساب — جاهز للنسخ</div>
+      ${ws.pairing_code?`<div class="paircode" dir="ltr">${esc(ws.pairing_code)}</div>
+      <div class="whrow"><button class="abtn start" onclick="copyPair('${b.id}')">📋 نسخ كود الربط</button></div>`:''}
+      ${ws.qr?`<div class="pairlabel" style="margin-top:8px">📱 QR</div><div class="logs" style="max-height:none">${esc(ws.qr)}</div>`:''}
+      <p class="hint" style="margin-top:8px">في تطبيق واتساب: الأجهزة المرتبطة ← ربط برقم الهاتف ← الصق الكود.</p>
+    </div>`:(ws.linked?`<div class="pairbox"><div class="pairlabel">✅ الجلسة مرتبطة ودائمة على السيرفر</div></div>`:'');
+    return `<article class="bot ${b.running?'running':''}">
+      <div class="bot-top"><div class="bic">🟢</div><div style="flex:1">
+        <h4>${esc(b.name)} ${stateTag(b)}</h4>
+        <div class="meta">🐙 ${esc(b.repo||'')} ${b.file?'• 📄 '+esc(b.file):''}</div>
+      </div></div>
+      <div class="bot-stats">
+        <span>⏱️ تشغيل <b>${fmt(b.uptime_sec)}</b></span>
+        <span>📱 الجلسة <b>${ws.linked?'مرتبطة ✓':(ws.state==='awaiting_pairing'?'بانتظار الربط':'غير مرتبطة')}</b></span>
+        ${b.restarts?`<span>🔄 إعادة تشغيل <b>${b.restarts}</b></span>`:''}
+      </div>
+      ${pairHtml}
+      <div class="bot-actions">
+        ${b.running?`<button class="abtn stop" onclick="stopBot('${b.id}')">⏸️ إيقاف</button>`:`<button class="abtn start" onclick="startBot('${b.id}')">▶️ تشغيل 24 ساعة</button>`}
+        <button class="abtn log" onclick="toggleLogs('${b.id}')">📜 اللوجز</button>
+        <button class="abtn" style="border-color:rgba(245,158,11,.5);color:var(--amber)" onclick="unlinkBot('${b.id}')">🔓 فك الربط</button>
+        <button class="abtn del" onclick="deleteBot('${b.id}')">🗑️ حذف</button>
+      </div>
+      <div class="logs ${openLogs.has(b.id)?'':'hidden'}" id="logs-${b.id}">${esc((logCache[b.id]||[]).join('\n')||'جارٍ تحميل اللوجز...')}</div>
+    </article>`;
+  }).join('');
+  document.getElementById('emptyState').classList.toggle('hidden',srvBots.length>0);
+  document.getElementById('srvCount').textContent=srvBots.length?`(${srvBots.length})`:'';
+}
+async function loadLogs(id){
+  const d=await srvApi(`/api/bots/${id}/logs`);
+  const lines=d.logs||d.lines||[];
+  logCache[id]=lines.slice().reverse();
+  const box=document.getElementById('logs-'+id);
+  if(box&&openLogs.has(id))box.textContent=logCache[id].length?logCache[id].join('\n'):'لا توجد لوجز بعد — شغّل البوت.';
+}
+window.toggleLogs=async function(id){
+  if(openLogs.has(id)){openLogs.delete(id);const box=document.getElementById('logs-'+id);if(box)box.classList.add('hidden');return;}
+  openLogs.add(id);
+  const box=document.getElementById('logs-'+id);
+  if(box){box.classList.remove('hidden');if(logCache[id])box.textContent=logCache[id].join('\n');}
+  try{await loadLogs(id);}catch(e){const b2=document.getElementById('logs-'+id);if(b2)b2.textContent='خطأ: '+e.message;}
+};
+window.startBot=async function(id){try{await srvApi(`/api/bots/${id}/start`,{method:'POST'});toast('🟢 تم تشغيل البوت على السيرفر');}catch(e){toast('❌ '+e.message,false);}refresh();};
+window.stopBot=async function(id){try{await srvApi(`/api/bots/${id}/stop`,{method:'POST'});toast('⏸️ تم إيقاف البوت');}catch(e){toast('❌ '+e.message,false);}refresh();};
+window.deleteBot=async function(id){if(!confirm('حذف البوت من السيرفر؟ (ملفاته على GitHub ما تتأثر)'))return;try{await srvApi(`/api/bots/${id}`,{method:'DELETE'});toast('🗑️ تم حذف البوت من السيرفر');}catch(e){toast('❌ '+e.message,false);}refresh();};
+window.unlinkBot=async function(id){if(!confirm('فك ربط الجلسة على السيرفر؟ بتحتاج تربط من جديد.'))return;try{await srvApi(`/api/bots/${id}/unlink`,{method:'POST'});toast('🔓 تم فك الربط');}catch(e){toast('❌ '+e.message,false);}refresh();};
+window.copyPair=async function(id){const b=srvBots.find(x=>x.id===id);const c=b&&b.wa_status&&b.wa_status.pairing_code;if(!c)return;try{await navigator.clipboard.writeText(c);toast('📋 تم نسخ كود الربط');}catch(e){prompt('انسخ كود الربط:',c);}};
+
+async function refresh(){
+  if(!linked()){ render(); return; }
+  try{ const d=await srvApi('/api/bots?platform=whatsapp'); srvBots=d.bots||[]; render(); }
+  catch(e){ /* keep last state */ }
+  for(const id of openLogs){ try{await loadLogs(id);}catch(e){} }
+}
+document.getElementById('waForm').addEventListener('submit',async e=>{
+  e.preventDefault();
+  if(!linked()){ toast('❌ اربط السحابة بالسيرفر أولاً من النموذج فوق', false); return; }
+  const btn=document.getElementById('submitBtn');
+  btn.disabled=true;btn.textContent='⏳ جارٍ إرسال المستودع للسيرفر...';
+  try{
+    await srvApi('/api/bots',{method:'POST',body:JSON.stringify({
+      platform:'whatsapp',
+      name:document.getElementById('fName').value.trim(),
+      repo:document.getElementById('fRepo').value.trim(),
+      branch:document.getElementById('fBranch').value.trim()||'main',
+      entry_file:document.getElementById('fEntry').value.trim(),
+      phone:document.getElementById('fPhone').value.trim()
+    })});
+    toast('🟢 تمت إضافة البوت على السيرفر — نزّل تحت للوجز وكود الربط');
+    e.target.reset();
+  }catch(err){toast('❌ '+err.message,false);}
+  btn.disabled=false;btn.textContent='🟢 سحب المستودع وتثبيت المكتبات والتشغيل';
+  refresh();
+});
+
+// restore saved link fields
+try{
+  const u=srvUrl(), t=srvToken();
+  if(u)document.getElementById('fSrvUrl').value=u;
+  if(t)document.getElementById('fSrvToken').value=t;
+}catch(e){}
+setInterval(()=>{ if(linked()) refresh(); }, 6000);
+pingServer().then(ok=>{ if(ok) refresh(); });
+refresh();
+</script>
+</body>
+</html>
