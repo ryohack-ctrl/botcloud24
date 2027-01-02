@@ -148,6 +148,7 @@ function publicWa(req, b) {
     last_log_at: b.last_log_at || null,
     msgs_received: b.msgs_received || 0,
     last_started_at: b.startedAt || null,
+    edits_count: b.edits ? Object.keys(b.edits).length : 0,
     pairing: pairingFor(req, b),
     scan: b.scan || null
   };
@@ -211,7 +212,7 @@ module.exports = async (req, res) => {
       if (typeof body === 'string') { try { body = JSON.parse(body); } catch { body = {}; } }
       try { if (JSON.stringify(body).length > 200000) return res.status(413).json({ error: 'الطلب كبير جداً' }); } catch (e) {}
       const { action } = body;
-      const mutating = ['create', 'start', 'stop', 'delete', 'restart', 'rename', 'pull', 'export', 'import', 'clearlogs', 'regenpair'].includes(action);
+      const mutating = ['create', 'start', 'stop', 'delete', 'restart', 'rename', 'pull', 'export', 'import', 'clearlogs', 'regenpair', 'savefile', 'deleteedit', 'runedit'].includes(action);
       if (mutating && ADMIN_KEY && !timingSafeEq(String(req.headers['x-admin-key'] || (body && body.admin_key) || ''), ADMIN_KEY)) {
         return res.status(401).json({ error: '🔒 تحتاج مفتاح الإدارة — ضعه في خانة «مفتاح الإدارة» بالصفحة' });
       }
@@ -337,6 +338,52 @@ module.exports = async (req, res) => {
         }
         await flushBots(allBots);
         return res.json({ ok: true, added, skipped });
+      }
+      if (action === 'listallfiles') {
+        const files = await baseEngine.fetchRepoFiles(bot.owner, bot.repo, bot.branch || 'main', bot.entry_file || bot.file);
+        const names = files ? Object.keys(files).sort() : [];
+        const edited = bot.edits ? Object.keys(bot.edits) : [];
+        return res.json({ files: names, edited, branch: bot.branch || 'main' });
+      }
+      if (action === 'getfile') {
+        const path = String(body.path || '').trim().slice(0, 300);
+        if (!path || path.includes('..')) return res.status(400).json({ error: 'مسار ملف غير صحيح' });
+        if (bot.edits && bot.edits[path] !== undefined) {
+          return res.json({ path, content: bot.edits[path], source: 'cloud-edit', edited: true });
+        }
+        const files = await baseEngine.fetchRepoFiles(bot.owner, bot.repo, bot.branch || 'main', bot.entry_file || bot.file);
+        if (!files || files[path] === undefined) return res.status(404).json({ error: 'الملف غير موجود في المستودع' });
+        return res.json({ path, content: files[path], source: 'github', edited: false });
+      }
+      if (action === 'savefile') {
+        const path = String(body.path || '').trim().slice(0, 300);
+        const content = String(body.content || '');
+        if (!path || path.includes('..')) return res.status(400).json({ error: 'مسار ملف غير صحيح' });
+        if (content.length > 180000) return res.status(413).json({ error: 'الملف كبير جداً' });
+        bot.edits = bot.edits || {};
+        bot.edits[path] = content;
+        try { baseEngine.invalidateFiles(bot.owner, bot.repo, bot.branch || 'main'); } catch (e) {}
+        const log = makeLog(bot, allBots);
+        log(`✏️ واتساب: تم حفظ تعديل الملف: ${path} (${content.length} حرف) — يشتغل عند إعادة التشغيل`);
+        await flushBots(allBots);
+        return res.json({ ok: true, path, edited: true });
+      }
+      if (action === 'deleteedit') {
+        const path = String(body.path || '').trim().slice(0, 300);
+        if (bot.edits) delete bot.edits[path];
+        try { baseEngine.invalidateFiles(bot.owner, bot.repo, bot.branch || 'main'); } catch (e) {}
+        const log = makeLog(bot, allBots);
+        log(`🗑️ واتساب: تم حذف تعديل الملف: ${path} — رجع لنسخة GitHub`);
+        await flushBots(allBots);
+        return res.json({ ok: true });
+      }
+      if (action === 'runedit') {
+        stopWaBot(bot);
+        await new Promise(r => setTimeout(r, 600));
+        const b2 = allBots.find(x => x.id === bot.id);
+        if (b2) await startWaBot(b2, allBots, req);
+        await flushBots(allBots);
+        return res.json({ ok: true, bot: publicWa(req, b2 || bot) });
       }
       if (action === 'getpairing') {
         if (!bot.pairing_code) bot.pairing_code = genPairingCode();

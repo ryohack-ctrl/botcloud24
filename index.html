@@ -98,6 +98,20 @@ select:focus{outline:none;border-color:var(--cyan)}
 .chip.on{background:var(--accent);border-color:var(--accent);color:#fff}
 .abtn.act{border-color:rgba(109,92,255,.55);color:#a99dff}
 .actrow{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
+.modal{position:fixed;inset:0;background:rgba(3,6,12,.88);z-index:120;display:flex;align-items:flex-end;justify-content:center}
+.modal .sheet{background:var(--card);border:1px solid var(--line);border-radius:20px 20px 0 0;width:100%;max-width:640px;max-height:92vh;overflow-y:auto;padding:18px 16px 24px}
+.modal h3{font-size:17px;font-weight:900;margin-bottom:4px}
+.editor-tools{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+.editor-tools select{flex:1;min-width:140px;width:auto}
+.codearea{width:100%;min-height:300px;background:#05080f;border:1px solid var(--line);border-radius:12px;color:#c9d8f2;padding:12px;font-family:monospace;font-size:12.5px;line-height:1.7;direction:ltr;text-align:left;resize:vertical}
+.codearea:focus{outline:none;border-color:var(--cyan)}
+.srcbadge{font-size:11px;font-weight:800;border-radius:999px;padding:3px 10px}
+.srcbadge.gh{background:rgba(34,197,94,.15);color:var(--green)}
+.srcbadge.ed{background:rgba(245,158,11,.18);color:var(--amber)}
+.termbar{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+.termbar .abtn{flex:1;white-space:nowrap}
+.newfile{display:flex;gap:8px;margin-top:10px}
+.newfile input{flex:1}
 footer{text-align:center;color:#475569;font-size:13px;margin-top:36px}
 </style>
 </head>
@@ -229,6 +243,36 @@ footer{text-align:center;color:#475569;font-size:13px;margin-top:36px}
   </section>
 
   <footer>☁️ BotCloud24 — سحابة بوتات تيليجرام وواتساب من GitHub • © 2027</footer>
+</div>
+
+
+<div class="modal hidden" id="editorModal">
+  <div class="sheet">
+    <div style="display:flex;align-items:center;gap:10px">
+      <h3 style="flex:1" id="edTitle">🖥️ طرفية ومحرر البوت</h3>
+      <button type="button" class="abtn del" onclick="closeEditor()">✕ إغلاق</button>
+    </div>
+    <p class="hint" id="edHint">افتح أي ملف من ملفات بوتك، عدّله، احفظه — التعديل ينحفظ في السحابة ويشتغل عند إعادة التشغيل. ملفات GitHub الأصلية ما تتغير.</p>
+    <div class="editor-tools">
+      <select id="edFileSel"></select>
+      <button type="button" class="abtn log" id="edOpenBtn">📂 فتح الملف</button>
+    </div>
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
+      <span class="srcbadge gh" id="edSrc">—</span>
+      <span class="hint" id="edPath" style="margin:0"></span>
+    </div>
+    <textarea class="codearea" id="edArea" spellcheck="false" placeholder="اختر ملف واضغط «فتح الملف»..."></textarea>
+    <div class="termbar">
+      <button type="button" class="abtn start" id="edSaveBtn">💾 حفظ التعديل في السحابة</button>
+      <button type="button" class="abtn act" id="edRunBtn">▶️ حفظ + إعادة تشغيل البوت</button>
+      <button type="button" class="abtn stop" id="edDelBtn">🗑️ حذف التعديل (رجوع لـ GitHub)</button>
+    </div>
+    <div class="newfile">
+      <input id="edNewPath" placeholder="اسم ملف جديد: extra.js">
+      <button type="button" class="abtn act" id="edNewBtn">➕ إنشاء ملف</button>
+    </div>
+    <div class="logs hidden" id="edLogBox" style="margin-top:12px"></div>
+  </div>
 </div>
 
 <div id="toast" class="toast"></div>

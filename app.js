@@ -85,6 +85,7 @@ function render() {
         <button class="abtn act" onclick="renameBot('${b.id}')">✏️ تغيير الاسم</button>
         <button class="abtn act" onclick="clearBotLogs('${b.id}')">🧹 مسح اللوجز</button>
         <button class="abtn act" onclick="copyBotLink('${b.id}')">🔗 نسخ رابط المستودع</button>
+        <button class="abtn log" onclick="openEditor('tg','${b.id}')">🖥️ الطرفية والمحرر${b.edits_count ? ' ✏️(' + b.edits_count + ')' : ''}</button>
       </div>
       <div class="bot-actions">
         ${b.running
@@ -318,6 +319,7 @@ function renderWa() {
         <button class="abtn act" onclick="renameWaBot('${b.id}')">✏️ تغيير الاسم</button>
         <button class="abtn act" onclick="regenWaPair('${b.id}')">🔑 كود ربط جديد</button>
         <button class="abtn act" onclick="clearWaLogs('${b.id}')">🧹 مسح اللوجز</button>
+        <button class="abtn log" onclick="openEditor('wa','${b.id}')">🖥️ الطرفية والمحرر${b.edits_count ? ' ✏️(' + b.edits_count + ')' : ''}</button>
       </div>
       <div class="pairbox">
         <div class="pairlabel">🔗 كود ربط واتساب — جاهز للنسخ</div>
@@ -554,6 +556,119 @@ if (btnImport) btnImport.addEventListener('click', async () => {
   } catch (e) { toast('❌ ' + e.message, false); }
   refresh(); refreshWa();
 });
+
+// ---------------- file editor + terminal (per bot) ----------------
+let edCtx = null; // { kind: 'tg'|'wa', id, path }
+function edApiFn(kind) { return kind === 'wa' ? waApi : api; }
+function edEndpoint(kind) { return kind === 'wa' ? '/api/whatsapp' : '/api/bots'; }
+function edSetSrc(edited, path) {
+  const badge = document.getElementById('edSrc');
+  const pEl = document.getElementById('edPath');
+  if (!badge) return;
+  if (edited) { badge.className = 'srcbadge ed'; badge.textContent = '✏️ تعديل سحابي محفوظ'; }
+  else { badge.className = 'srcbadge gh'; badge.textContent = '🐙 نسخة GitHub'; }
+  if (pEl) pEl.textContent = path || '';
+}
+function edShowLog(msg) {
+  const box = document.getElementById('edLogBox');
+  if (!box) return;
+  box.classList.remove('hidden');
+  box.textContent = msg;
+}
+async function edLoadList() {
+  const sel = document.getElementById('edFileSel');
+  try {
+    const d = await edApiFn(edCtx.kind)(edEndpoint(edCtx.kind), { method: 'POST', body: JSON.stringify({ action: 'listallfiles', id: edCtx.id }) });
+    sel.innerHTML = '';
+    const files = d.files || [];
+    const editedSet = new Set(d.edited || []);
+    if (!files.length) { sel.innerHTML = '<option>ما لقيت ملفات في المستودع</option>'; return; }
+    files.forEach(f => {
+      const o = document.createElement('option');
+      o.value = f; o.textContent = f + (editedSet.has(f) ? ' ✏️' : '');
+      sel.appendChild(o);
+    });
+    // keep current selection if still present
+    if (edCtx.path && files.includes(edCtx.path)) sel.value = edCtx.path;
+  } catch (e) { toast('❌ ' + e.message, false); }
+}
+async function edOpenFile(path) {
+  const area = document.getElementById('edArea');
+  area.value = '⏳ جارٍ فتح الملف...';
+  try {
+    const d = await edApiFn(edCtx.kind)(edEndpoint(edCtx.kind), { method: 'POST', body: JSON.stringify({ action: 'getfile', id: edCtx.id, path }) });
+    area.value = d.content || '';
+    edCtx.path = path;
+    edSetSrc(!!d.edited, path);
+    edShowLog('📂 فتحت: ' + path + ' (' + (d.content || '').length + ' حرف) — ' + (d.edited ? 'هذه نسختك المعدّلة المحفوظة في السحابة' : 'هذه نسخة GitHub الأصلية، عدّلها واحفظ'));
+  } catch (e) { area.value = ''; toast('❌ ' + e.message, false); }
+}
+window.openEditor = async function (kind, id) {
+  edCtx = { kind, id, path: null };
+  const b = (kind === 'wa' ? waBots : bots).find(x => x.id === id);
+  document.getElementById('edTitle').textContent = '🖥️ الطرفية والمحرر — ' + (b ? b.name : '');
+  document.getElementById('editorModal').classList.remove('hidden');
+  document.getElementById('edArea').value = '';
+  edSetSrc(false, '');
+  await edLoadList();
+  const sel = document.getElementById('edFileSel');
+  if (sel && sel.value) await edOpenFile(sel.value);
+};
+window.closeEditor = function () { document.getElementById('editorModal').classList.add('hidden'); edCtx = null; };
+async function edSave(runAfter) {
+  if (!edCtx || !edCtx.path) { toast('❌ اختر ملف أولاً', false); return; }
+  const area = document.getElementById('edArea');
+  try {
+    await edApiFn(edCtx.kind)(edEndpoint(edCtx.kind), { method: 'POST', body: JSON.stringify({ action: 'savefile', id: edCtx.id, path: edCtx.path, content: area.value }) });
+    edSetSrc(true, edCtx.path);
+    toast('💾 تم حفظ التعديل في السحابة');
+    if (runAfter) {
+      await edApiFn(edCtx.kind)(edEndpoint(edCtx.kind), { method: 'POST', body: JSON.stringify({ action: 'runedit', id: edCtx.id }) });
+      toast('▶️ تم حفظ التعديل وإعادة تشغيل البوت — شوف اللوجز');
+      edShowLog('▶️ أُعيد تشغيل البوت بالتعديل الجديد. افتح «اللوجز» من بطاقة البوت لمتابعة الطرفية.');
+    } else {
+      edShowLog('💾 حُفظ التعديل: ' + edCtx.path + ' — بيشتغل عند إعادة التشغيل أو اضغط «حفظ + إعادة تشغيل»');
+    }
+    await edLoadList();
+    if (edCtx.kind === 'wa') refreshWa(); else refresh();
+  } catch (e) { toast('❌ ' + e.message, false); }
+}
+function wireEditor() {
+  const open = document.getElementById('edOpenBtn');
+  if (open) open.addEventListener('click', () => { const v = document.getElementById('edFileSel').value; if (v && edCtx) edOpenFile(v); });
+  const sel = document.getElementById('edFileSel');
+  if (sel) sel.addEventListener('change', e => { if (edCtx && e.target.value) edOpenFile(e.target.value); });
+  const save = document.getElementById('edSaveBtn');
+  if (save) save.addEventListener('click', () => edSave(false));
+  const run = document.getElementById('edRunBtn');
+  if (run) run.addEventListener('click', () => edSave(true));
+  const del = document.getElementById('edDelBtn');
+  if (del) del.addEventListener('click', async () => {
+    if (!edCtx || !edCtx.path) return;
+    if (!confirm('حذف تعديل هذا الملف والرجوع لنسخة GitHub؟')) return;
+    try {
+      await edApiFn(edCtx.kind)(edEndpoint(edCtx.kind), { method: 'POST', body: JSON.stringify({ action: 'deleteedit', id: edCtx.id, path: edCtx.path }) });
+      toast('🗑️ تم حذف التعديل');
+      await edOpenFile(edCtx.path); await edLoadList();
+      if (edCtx.kind === 'wa') refreshWa(); else refresh();
+    } catch (e) { toast('❌ ' + e.message, false); }
+  });
+  const nb = document.getElementById('edNewBtn');
+  if (nb) nb.addEventListener('click', async () => {
+    const inp = document.getElementById('edNewPath');
+    const path = inp.value.trim();
+    if (!path) { toast('❌ اكتب اسم الملف الجديد', false); return; }
+    if (!edCtx) return;
+    try {
+      await edApiFn(edCtx.kind)(edEndpoint(edCtx.kind), { method: 'POST', body: JSON.stringify({ action: 'savefile', id: edCtx.id, path, content: document.getElementById('edArea').value || '' }) });
+      inp.value = '';
+      toast('➕ تم إنشاء الملف: ' + path);
+      await edLoadList(); await edOpenFile(path);
+      if (edCtx.kind === 'wa') refreshWa(); else refresh();
+    } catch (e) { toast('❌ ' + e.message, false); }
+  });
+}
+wireEditor();
 
 setInterval(refresh, 5000);
 setInterval(refreshWa, 7000);

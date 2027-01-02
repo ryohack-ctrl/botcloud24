@@ -607,7 +607,8 @@ function publicBot(b, req) {
     last_activity_at: b.last_activity_at || null,
     last_log_at: b.last_log_at || null,
     msgs_received: b.msgs_received || 0,
-    last_started_at: b.startedAt || null
+    last_started_at: b.startedAt || null,
+    edits_count: b.edits ? Object.keys(b.edits).length : 0
   };
 }
 
@@ -639,7 +640,7 @@ module.exports = async (req, res) => {
       try { if (JSON.stringify(body).length > 200000) return res.status(413).json({ error: 'الطلب كبير جداً' }); } catch (e) {}
       const { action } = body;
       // SECURITY: mutating actions need the admin key when one is configured
-      const mutating = ['create', 'start', 'stop', 'delete', 'setwebhook', 'delwebhook', 'restart', 'rename', 'pull', 'export', 'import', 'clearlogs'].includes(action);
+      const mutating = ['create', 'start', 'stop', 'delete', 'setwebhook', 'delwebhook', 'restart', 'rename', 'pull', 'export', 'import', 'clearlogs', 'savefile', 'deleteedit', 'runedit'].includes(action);
       if (mutating && ADMIN_KEY && !timingSafeEq(String(req.headers['x-admin-key'] || (body && body.admin_key) || ''), ADMIN_KEY)) {
         return res.status(401).json({ error: '🔒 تحتاج مفتاح الإدارة — ضعه في خانة «مفتاح الإدارة» بالصفحة' });
       }
@@ -742,6 +743,53 @@ module.exports = async (req, res) => {
         }
         await flushBots(currentBots);
         return res.json({ ok: true, added, skipped });
+      }
+      if (action === 'listallfiles') {
+        const files = await engine.fetchRepoFiles(bot.owner, bot.repo, bot.branch || 'main', bot.entry_file || bot.file);
+        const names = files ? Object.keys(files).sort() : [];
+        const edited = bot.edits ? Object.keys(bot.edits) : [];
+        return res.json({ files: names, edited, branch: bot.branch || 'main' });
+      }
+      if (action === 'getfile') {
+        const path = String(body.path || '').trim().slice(0, 300);
+        if (!path || path.includes('..')) return res.status(400).json({ error: 'مسار ملف غير صحيح' });
+        if (bot.edits && bot.edits[path] !== undefined) {
+          return res.json({ path, content: bot.edits[path], source: 'cloud-edit', edited: true });
+        }
+        const files = await engine.fetchRepoFiles(bot.owner, bot.repo, bot.branch || 'main', bot.entry_file || bot.file);
+        if (!files || files[path] === undefined) return res.status(404).json({ error: 'الملف غير موجود في المستودع' });
+        return res.json({ path, content: files[path], source: 'github', edited: false });
+      }
+      if (action === 'savefile') {
+        const path = String(body.path || '').trim().slice(0, 300);
+        const content = String(body.content || '');
+        if (!path || path.includes('..')) return res.status(400).json({ error: 'مسار ملف غير صحيح' });
+        if (content.length > 180000) return res.status(413).json({ error: 'الملف كبير جداً' });
+        bot.edits = bot.edits || {};
+        bot.edits[path] = content;
+        // token re-hunt: user may have pasted/fixed the token in the editor
+        const t = extractToken(content);
+        if (t && path === (bot.entry_file || bot.file)) { bot.token = t; bot.tokenSource = path + ' (محرر السحابة)'; }
+        try { engine.invalidateFiles(bot.owner, bot.repo, bot.branch || 'main'); } catch (e) {}
+        makeLog(bot)(`✏️ تم حفظ تعديل الملف: ${path} (${content.length} حرف) — التعديل محفوظ في السحابة، يشتغل عند إعادة التشغيل`);
+        await flushBots(currentBots);
+        return res.json({ ok: true, path, edited: true });
+      }
+      if (action === 'deleteedit') {
+        const path = String(body.path || '').trim().slice(0, 300);
+        if (bot.edits) delete bot.edits[path];
+        try { engine.invalidateFiles(bot.owner, bot.repo, bot.branch || 'main'); } catch (e) {}
+        makeLog(bot)(`🗑️ تم حذف تعديل الملف: ${path} — رجع لنسخة GitHub`);
+        await flushBots(currentBots);
+        return res.json({ ok: true });
+      }
+      if (action === 'runedit') {
+        await stopBot(bot);
+        await new Promise(r => setTimeout(r, 600));
+        const b2 = currentBots.find(x => x.id === bot.id);
+        if (b2) { b2.running = true; await startBot(b2); }
+        await flushBots(currentBots);
+        return res.json({ ok: true, bot: publicBot(bot, req) });
       }
       if (action === 'setwebhook') {
         const url = webhookUrl(req, bot);
