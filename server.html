@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>BotCloud24 | سيرفر Baileys المنفصل</title>
+<title>BotCloud24 | سيرفر واتساب على جوالك Termux</title>
 <meta name="description" content="إدارة بوتات واتساب Baileys الدائمة على سيرفرك المنفصل من نفس موقع السحابة.">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🟢</text></svg>">
 <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800;900&display=swap" rel="stylesheet">
@@ -76,27 +76,47 @@ footer{text-align:center;color:#475569;font-size:13px;margin-top:36px}
 <body>
 <header><div class="head-in">
   <span style="font-size:24px">☁️</span><span class="logo">BotCloud<span class="accent">24</span></span>
-  <span class="live"><span class="dot"></span> سيرفر Baileys المنفصل</span>
+  <span class="live"><span class="dot"></span> سيرفر واتساب على جوالك</span>
 </div></header>
 
 <div class="wrap">
   <section class="hero">
-    <h1>سيرفر <span class="grad">Baileys المنفصل</span><br>من نفس موقع السحابة 🟢</h1>
-    <p>هذه الصفحة تدير بوتات واتساب الجلسة الدائمة على سيرفرك الخاص (VPS)<br>مباشرة من جوالك — بدون ما تفتح لوحة السيرفر لوحدها.</p>
+    <h1>سيرفر واتساب <span class="grad">على جوالك</span><br>داخل نفس موقع السحابة 📱</h1>
+    <p>بدون VPS وبدون دفع — السيرفر يعيش في Termux على جوالك،<br>وهذه الصفحة تدير بوتاته وكود الربط مباشرة.</p>
     <p style="margin-top:10px"><a href="./" style="color:var(--cyan);font-weight:800">← رجوع لموقع السحابة (تيليجرام + واتساب ويبهوك)</a></p>
   </section>
 
   <div class="dbbar warn" id="srvBar">🖥️ لم تُربط السحابة بالسيرفر بعد — عبّئ البيانات تحت</div>
 
+
+  <section class="section">
+    <h2>📱 الخطوة 1 — شغّل السيرفر على جوالك (Termux)</h2>
+    <div class="card">
+      <p class="hint" style="margin-bottom:10px">افتح Termux والصق الأوامر بالترتيب — كل سطر له زر نسخ:</p>
+      <label>1) تثبيت Git وسحب السيرفر</label>
+      <div class="logs" style="max-height:none" id="cmd1">pkg install git -y
+git clone https://github.com/ryohack-ctrl/botcloud24-server.git
+cd botcloud24-server</div>
+      <div class="whrow"><button type="button" class="abtn start" onclick="copyCmd('cmd1')">📋 نسخ الأوامر</button></div>
+      <label style="margin-top:14px">2) تثبيت كل شيء على جوالك (مرة واحدة فقط)</label>
+      <div class="logs" style="max-height:none" id="cmd2">bash install-termux.sh</div>
+      <div class="whrow"><button type="button" class="abtn start" onclick="copyCmd('cmd2')">📋 نسخ الأمر</button></div>
+      <label style="margin-top:14px">3) تشغيل السيرفر — بيطلع لك الرابط والمفتاح</label>
+      <div class="logs" style="max-height:none" id="cmd3">bash start-termux.sh</div>
+      <div class="whrow"><button type="button" class="abtn start" onclick="copyCmd('cmd3')">📋 نسخ الأمر</button></div>
+      <p class="hint" style="margin-top:12px">⚠️ خلي Termux مفتوح والجوال على الشاحن، وعطّل «توفير البطارية» عن Termux. الرابط يتغير كل تشغيل — انسخ الجديد والصقه تحت.</p>
+    </div>
+  </section>
+
   <section class="section">
     <h2>🔗 ربط السحابة بالسيرفر (مرة واحدة)</h2>
     <form class="card" id="linkForm">
       <label>رابط السيرفر المنفصل</label>
-      <input id="fSrvUrl" required placeholder="http://1.2.3.4:8080">
-      <p class="hint">هذا عنوان الـVPS حقك مع المنفذ <code>8080</code>. لو عندك نطاق + HTTPS حط رابطه (<code>https://...</code>) — أأمن وأفضل.</p>
+      <input id="fSrvUrl" required placeholder="https://xxxxx.trycloudflare.com">
+      <p class="hint">هذا رابط <code>trycloudflare.com</code> اللي طلع لك من أمر <code>bash start-termux.sh</code> في Termux. انسخه كما هو — لا تضيف <code>/</code> في النهاية.</p>
       <label>مفتاح السيرفر (BOTCLOUD_TOKEN)</label>
       <input id="fSrvToken" type="password" required placeholder="المفتاح المطبوع عند تثبيت السيرفر">
-      <p class="hint">المفتاح موجود في ملف <code>.api-token</code> على السيرفر. يُحفظ <b>في جوالك فقط</b> (localStorage) ولا يمر عبر سيرفرات Vercel أبداً — المتصفح يكلم سيرفرك مباشرة.</p>
+      <p class="hint">المفتاح مطبوع لك في Termux بعد التشغيل، وموجود أيضاً في ملف <code>.api-token</code> داخل مجلد السيرفر. يُحفظ <b>في جوالك فقط</b> ولا يمر عبر Vercel أبداً.</p>
       <button class="btn" type="submit" id="linkBtn">🔗 ربط وفحص الاتصال</button>
     </form>
   </section>
@@ -128,11 +148,11 @@ footer{text-align:center;color:#475569;font-size:13px;margin-top:36px}
   <section class="section steps">
     <h2>🚀 كيف تكتمل المنظومة؟</h2>
     <div class="step"><div class="n">1</div><div><h4>السحابة (Vercel) — تيليجرام</h4><p>بوتات تيليجرام وواتساب الويبهوك تبقى كما هي على <code>botcloud24.vercel.app</code> — بدون سيرفر خاص.</p></div></div>
-    <div class="step"><div class="n">2</div><div><h4>السيرفر المنفصل (VPS) — Baileys</h4><p>جلسات واتساب الدائمة الحقيقية على سيرفرك: <code>github.com/ryohack-ctrl/botcloud24-server</code> — اربط مرة واحدة وتبقى الجلسة.</p></div></div>
+    <div class="step"><div class="n">2</div><div><h4>سيرفر جوالك (Termux) — Baileys</h4><p>شغّله من Termux بأمر واحد: <code>bash start-termux.sh</code> — بيطلع رابط HTTPS مجاني ومفتاح، والصقهما في نموذج الربط فوق.</p></div></div>
     <div class="step"><div class="n">3</div><div><h4>هذه الصفحة — الجسر</h4><p>تدير السيرفر المنفصل من نفس موقع السحابة: إضافة، تشغيل، لوجز، كود ربط للنسخ، فك ربط — كلها من الجوال.</p></div></div>
   </section>
 
-  <footer>☁️ BotCloud24 — سحابة Vercel + سيرفر Baileys منفصل • © 2027</footer>
+  <footer>☁️ BotCloud24 — سحابة Vercel + سيرفر واتساب على جوالك Termux • © 2027</footer>
 </div>
 
 <div id="toast" class="toast"></div>
