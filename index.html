@@ -87,6 +87,17 @@ select:focus{outline:none;border-color:var(--cyan)}
 .pairqr{font-family:monospace;font-size:11px;word-break:break-all;background:#05080f;border:1px solid var(--line);border-radius:10px;padding:9px 12px;color:#93a4c3;direction:ltr;text-align:left}
 .scanbox{margin-top:10px;background:#05080f;border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:12px;line-height:1.9;color:#94a3b8}
 .scanbox b{color:#fff}
+.statgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:14px}
+.statbox{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;text-align:center}
+.statbox .sv{font-size:22px;font-weight:900;color:var(--cyan)}
+.statbox .sl{font-size:11.5px;color:var(--muted)}
+.searchrow{display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap}
+.searchrow input{flex:1;min-width:140px}
+.chiprow{display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap}
+.chip{background:var(--card2);border:1px solid var(--line);color:var(--muted);border-radius:999px;padding:7px 14px;font-family:inherit;font-weight:800;font-size:12.5px;cursor:pointer}
+.chip.on{background:var(--accent);border-color:var(--accent);color:#fff}
+.abtn.act{border-color:rgba(109,92,255,.55);color:#a99dff}
+.actrow{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
 footer{text-align:center;color:#475569;font-size:13px;margin-top:36px}
 </style>
 </head>
@@ -109,6 +120,14 @@ footer{text-align:center;color:#475569;font-size:13px;margin-top:36px}
   </section>
 
   <div class="dbbar" id="dbBar">🗄️ جارٍ فحص قاعدة البيانات...</div>
+
+  <div class="statgrid" id="cloudStats">
+    <div class="statbox"><div class="sv" id="stTotal">—</div><div class="sl">🤖 إجمالي البوتات</div></div>
+    <div class="statbox"><div class="sv" id="stRunning" style="color:var(--green)">—</div><div class="sl">🟢 شغالة الآن</div></div>
+    <div class="statbox"><div class="sv" id="stMsgs">—</div><div class="sl">📩 رسائل مستلمة</div></div>
+    <div class="statbox"><div class="sv" id="stRecent">—</div><div class="sl">⚡ نشاط اليوم</div></div>
+  </div>
+  <p class="hint" id="cloudStatusLine" style="text-align:center;margin-top:8px">☁️ جارٍ فحص حالة السحابة...</p>
 
   <details class="card" style="margin-top:14px">
     <summary style="cursor:pointer;font-weight:900;font-size:15px">🔒 مفتاح الإدارة (حماية السحابة) — اختياري</summary>
@@ -140,6 +159,13 @@ footer{text-align:center;color:#475569;font-size:13px;margin-top:36px}
 
   <section class="section">
     <h2>📋 بوتاتي <span id="botCount" style="color:var(--muted);font-size:14px"></span></h2>
+    <div class="searchrow"><input id="tgSearch" placeholder="🔍 ابحث باسم البوت أو المستودع..."></div>
+    <div class="chiprow" id="tgChips">
+      <button type="button" class="chip on" data-f="all">الكل</button>
+      <button type="button" class="chip" data-f="running">🟢 شغالة</button>
+      <button type="button" class="chip" data-f="stopped">⏸️ متوقفة</button>
+      <button type="button" class="chip" data-f="active">⚡ نشيطة اليوم</button>
+    </div>
     <div id="botsList"></div>
     <div id="emptyState" class="empty"><div class="eic">✈️</div><p>ما عندك بوتات بعد.<br>ارفع بوتك على GitHub وأضفه من النموذج فوق 👆</p></div>
   </section>
@@ -164,6 +190,12 @@ footer{text-align:center;color:#475569;font-size:13px;margin-top:36px}
       <button class="btn btn-primary" type="submit" id="waSubmitBtn">🟢 فحص المستودع وتشغيل واتساب 24 ساعة</button>
     </form>
     <h2 style="margin-top:22px">📋 بوتات واتساب <span id="waCount" style="color:var(--muted);font-size:14px"></span></h2>
+    <div class="searchrow"><input id="waSearch" placeholder="🔍 ابحث باسم بوت الواتساب..."></div>
+    <div class="chiprow" id="waChips">
+      <button type="button" class="chip on" data-f="all">الكل</button>
+      <button type="button" class="chip" data-f="running">🟢 شغالة</button>
+      <button type="button" class="chip" data-f="stopped">⏸️ متوقفة</button>
+    </div>
     <div id="waBotsList"></div>
     <div id="waEmptyState" class="empty"><div class="eic">🟢</div><p>ما عندك بوتات واتساب بعد.<br>ارفع بوتك على GitHub وأضفه من النموذج فوق 👆</p></div>
   </section>
@@ -182,6 +214,18 @@ footer{text-align:center;color:#475569;font-size:13px;margin-top:36px}
     <div class="step"><div class="n">2</div><div><h4>ارفع ملفات البوت</h4><p>ارفع ملف <code>bot.py</code> (وبداخله التوكن: <code>BOT_TOKEN = "..."</code>) — أو <code>requirements.txt</code> لو تبغى مكتبات. شوف مثال كود جاهز في README المستودع.</p></div></div>
     <div class="step"><div class="n">3</div><div><h4>أضف الرابط هنا</h4><p>الصق رابط المستودع في النموذج فوق واضغط «سحب من GitHub وتشغيل» — السحابة تسحب الكود وتشغّله 24 ساعة، وتعيد تشغيله تلقائياً لو وقف.</p></div></div>
     <div class="step"><div class="n">4</div><div><h4>رابط حقيقي — اختياري 🔗</h4><p>لو بوتك يحتاج رابط (Webhook)، فعّل خيار «يحتاج رابط» وقت الإضافة وبيطلع له رابط HTTPS ثابت مثل <code>botcloud24.vercel.app/api/webhook?bot=...</code> — بديل ngrok/Cloudflare ثابت للأبد. لو بوتك ما يحتاجه، اترك الخيار مطفي وما بيظهر له أي رابط.</p></div></div>
+  </section>
+
+  <section class="section">
+    <h2>💾 النسخ الاحتياطي والاستعادة</h2>
+    <div class="card">
+      <p class="hint" style="margin-bottom:10px">نزّل نسخة احتياطية من كل بوتاتك (تيليجرام + واتساب) بملف واحد، ولو احتجتها ارفعها هنا وترجع كل البوتات كما هي. الملف ما يحتوي التوكنات — التوكنات تبقى داخل ملفات بوتاتك على GitHub.</p>
+      <button type="button" class="btn btn-primary" id="btnExportAll" style="margin-top:6px">⬇️ تنزيل النسخة الاحتياطية (JSON)</button>
+      <label style="margin-top:16px">استعادة من ملف نسخة احتياطية</label>
+      <input type="file" id="fImportFile" accept=".json,application/json">
+      <button type="button" class="abtn act" id="btnImportAll" style="width:100%;margin-top:10px">📥 استعادة البوتات من الملف</button>
+      <p class="hint" style="margin-top:8px">البوتات الموجودة أصلاً (نفس المستودع وملف التشغيل) تُتخطى — ما يصير تكرار.</p>
+    </div>
   </section>
 
   <footer>☁️ BotCloud24 — سحابة بوتات تيليجرام وواتساب من GitHub • © 2027</footer>

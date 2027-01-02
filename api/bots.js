@@ -541,7 +541,7 @@ async function startBot(bot) {
   bot._starting = true;
   const state = { stop: false };
   runningLoops.set(bot.id, state);
-  bot._stop = false; bot.running = true; bot.startedAt = Date.now();
+  bot._stop = false; bot.running = true; bot.startedAt = Date.now(); bot.last_started_at = bot.startedAt;
   const log = makeLog(bot);
   log('🖥️ الطرفية: جارٍ تجهيز بيئة التشغيل...');
   // refresh code from GitHub on every start (always latest version)
@@ -603,7 +603,11 @@ function publicBot(b, req) {
     needs_link: !!b.needs_link,
     webhook_url: b.needs_link ? webhookUrl(req, b) : '',
     uptime_sec: Math.round(up), restarts: b.restarts || 0,
-    created_at: b.created_at
+    created_at: b.created_at,
+    last_activity_at: b.last_activity_at || null,
+    last_log_at: b.last_log_at || null,
+    msgs_received: b.msgs_received || 0,
+    last_started_at: b.startedAt || null
   };
 }
 
@@ -635,7 +639,7 @@ module.exports = async (req, res) => {
       try { if (JSON.stringify(body).length > 200000) return res.status(413).json({ error: 'الطلب كبير جداً' }); } catch (e) {}
       const { action } = body;
       // SECURITY: mutating actions need the admin key when one is configured
-      const mutating = ['create', 'start', 'stop', 'delete', 'setwebhook', 'delwebhook'].includes(action);
+      const mutating = ['create', 'start', 'stop', 'delete', 'setwebhook', 'delwebhook', 'restart', 'rename', 'pull', 'export', 'import', 'clearlogs'].includes(action);
       if (mutating && ADMIN_KEY && !timingSafeEq(String(req.headers['x-admin-key'] || (body && body.admin_key) || ''), ADMIN_KEY)) {
         return res.status(401).json({ error: '🔒 تحتاج مفتاح الإدارة — ضعه في خانة «مفتاح الإدارة» بالصفحة' });
       }
@@ -688,6 +692,56 @@ module.exports = async (req, res) => {
         currentBots = currentBots.filter(x => x.id !== bot.id);
         await flushBots(currentBots);
         return res.json({ ok: true });
+      }
+      if (action === 'restart') {
+        await stopBot(bot);
+        await new Promise(r => setTimeout(r, 600));
+        const b2 = currentBots.find(x => x.id === bot.id);
+        if (b2) { b2.running = true; await startBot(b2); }
+        await flushBots(currentBots);
+        return res.json({ bot: publicBot(bot, req) });
+      }
+      if (action === 'rename') {
+        const nm = String(body.name || '').trim().slice(0, 60);
+        if (!nm) return res.status(400).json({ error: 'الاسم فاضي' });
+        bot.name = nm;
+        await flushBots(currentBots);
+        return res.json({ bot: publicBot(bot, req) });
+      }
+      if (action === 'pull') {
+        const fetched = await fetchBotCode(bot.owner, bot.repo, bot.branch || 'main', bot.entry_file || '');
+        if (!fetched) return res.status(502).json({ error: 'تعذر سحب آخر نسخة من GitHub' });
+        bot.file = fetched.file; bot.code = fetched.code.slice(0, 50000);
+        if (fetched.token) bot.token = fetched.token;
+        if (fetched.tokenSource) bot.tokenSource = fetched.tokenSource;
+        makeLog(bot)(`🐙 تم سحب آخر نسخة من GitHub يدوياً: ${fetched.file} (${fetched.code.length} حرف)`);
+        await flushBots(currentBots);
+        return res.json({ bot: publicBot(bot, req) });
+      }
+      if (action === 'clearlogs') {
+        bot.logs = ['🧹 تم مسح اللوجز يدوياً من لوحة السحابة'];
+        await flushBots(currentBots);
+        return res.json({ ok: true });
+      }
+      if (action === 'export') {
+        return res.json({ bots: currentBots, exported_at: new Date().toISOString(), version: 1 });
+      }
+      if (action === 'import') {
+        const incoming = Array.isArray(body.bots) ? body.bots : [];
+        if (!incoming.length) return res.status(400).json({ error: 'ما لقيت بوتات داخل الملف' });
+        const existing = new Set(currentBots.map(b => b.owner + '/' + b.repo + ':' + (b.entry_file || b.file || '')));
+        let added = 0, skipped = 0;
+        for (const nb of incoming.slice(0, 50)) {
+          if (!nb || !nb.owner || !nb.repo) { skipped++; continue; }
+          const key = nb.owner + '/' + nb.repo + ':' + (nb.entry_file || nb.file || '');
+          if (existing.has(key)) { skipped++; continue; }
+          nb.id = Math.random().toString(36).slice(2, 10);
+          nb.running = false; nb.startedAt = null; nb._stop = true;
+          nb.logs = [`📥 تمت الاستعادة من نسخة احتياطية`];
+          currentBots.unshift(nb); existing.add(key); added++;
+        }
+        await flushBots(currentBots);
+        return res.json({ ok: true, added, skipped });
       }
       if (action === 'setwebhook') {
         const url = webhookUrl(req, bot);

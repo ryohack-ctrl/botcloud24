@@ -31,6 +31,9 @@
     },
     "api/wa-webhook.js": {
       "maxDuration": 60
+    },
+    "api/status.js": {
+      "maxDuration": 30
     }
   },
   "headers": [

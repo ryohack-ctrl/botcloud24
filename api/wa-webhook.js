@@ -123,6 +123,7 @@ module.exports = async (req, res) => {
       if (bot.logs.length > 200) bot.logs = bot.logs.slice(-200);
       saveDebounced(bots);
     };
+    if (msgs.length) { bot.last_activity_at = Date.now(); bot.msgs_received = (bot.msgs_received || 0) + msgs.length; }
     for (const m of msgs) log(`📩 (واتساب) ${m.pushName || m.from}: ${String(m.text || '').slice(0, 80)}`);
 
     let waitUntilFn = null;

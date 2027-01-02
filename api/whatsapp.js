@@ -144,6 +144,10 @@ function publicWa(req, b) {
     entry_file: b.entry_file || b.file || '',
     running: !!b.running, uptime_sec: Math.round(up), restarts: b.restarts || 0,
     created_at: b.created_at,
+    last_activity_at: b.last_activity_at || null,
+    last_log_at: b.last_log_at || null,
+    msgs_received: b.msgs_received || 0,
+    last_started_at: b.startedAt || null,
     pairing: pairingFor(req, b),
     scan: b.scan || null
   };
@@ -207,7 +211,7 @@ module.exports = async (req, res) => {
       if (typeof body === 'string') { try { body = JSON.parse(body); } catch { body = {}; } }
       try { if (JSON.stringify(body).length > 200000) return res.status(413).json({ error: 'الطلب كبير جداً' }); } catch (e) {}
       const { action } = body;
-      const mutating = ['create', 'start', 'stop', 'delete'].includes(action);
+      const mutating = ['create', 'start', 'stop', 'delete', 'restart', 'rename', 'pull', 'export', 'import', 'clearlogs', 'regenpair'].includes(action);
       if (mutating && ADMIN_KEY && !timingSafeEq(String(req.headers['x-admin-key'] || (body && body.admin_key) || ''), ADMIN_KEY)) {
         return res.status(401).json({ error: '🔒 تحتاج مفتاح الإدارة — ضعه في خانة «مفتاح الإدارة» بالصفحة' });
       }
@@ -274,6 +278,65 @@ module.exports = async (req, res) => {
         for (const l of scan.libs) log(`📦 ${l.name}: ${l.status}`);
         await flushBots(allBots);
         return res.json({ bot: publicWa(req, bot) });
+      }
+      if (action === 'restart') {
+        stopWaBot(bot);
+        await new Promise(r => setTimeout(r, 600));
+        const b2 = allBots.find(x => x.id === bot.id);
+        if (b2) await startWaBot(b2, allBots, req);
+        await flushBots(allBots);
+        return res.json({ bot: publicWa(req, b2 || bot) });
+      }
+      if (action === 'rename') {
+        const nm = String(body.name || '').trim().slice(0, 60);
+        if (!nm) return res.status(400).json({ error: 'الاسم فاضي' });
+        bot.name = nm;
+        await flushBots(allBots);
+        return res.json({ bot: publicWa(req, bot) });
+      }
+      if (action === 'pull') {
+        const fetched = await pickEntry(bot.owner, bot.repo, bot.branch || 'main', bot.entry_file || '');
+        if (!fetched) return res.status(502).json({ error: 'تعذر سحب آخر نسخة من GitHub' });
+        bot.file = fetched.file; bot.code = fetched.code.slice(0, 50000);
+        const log = makeLog(bot, allBots);
+        log(`🐙 واتساب: تم سحب آخر نسخة من GitHub يدوياً: ${fetched.file}`);
+        await flushBots(allBots);
+        return res.json({ bot: publicWa(req, bot) });
+      }
+      if (action === 'clearlogs') {
+        bot.logs = ['🧹 تم مسح اللوجز يدوياً من لوحة السحابة'];
+        await flushBots(allBots);
+        return res.json({ ok: true });
+      }
+      if (action === 'regenpair') {
+        bot.pairing_code = genPairingCode();
+        bot.qr_payload = `${baseUrl(req)}/api/wa-webhook?bot=${bot.id}`;
+        const log = makeLog(bot, allBots);
+        log('🔗 واتساب: تم توليد كود ربط جديد');
+        await flushBots(allBots);
+        return res.json({ bot: publicWa(req, bot), pairing: pairingFor(req, bot) });
+      }
+      if (action === 'export') {
+        return res.json({ bots: allBots, exported_at: new Date().toISOString(), version: 1 });
+      }
+      if (action === 'import') {
+        const incoming = Array.isArray(body.bots) ? body.bots : [];
+        if (!incoming.length) return res.status(400).json({ error: 'ما لقيت بوتات داخل الملف' });
+        const existing = new Set(allBots.map(b => b.owner + '/' + b.repo + ':' + (b.entry_file || b.file || '')));
+        let added = 0, skipped = 0;
+        for (const nb of incoming.slice(0, 50)) {
+          if (!nb || !nb.owner || !nb.repo) { skipped++; continue; }
+          const key = nb.owner + '/' + nb.repo + ':' + (nb.entry_file || nb.file || '');
+          if (existing.has(key)) { skipped++; continue; }
+          nb.id = 'wa' + Math.random().toString(36).slice(2, 10);
+          nb.running = false; nb.startedAt = null;
+          if (!nb.verify_token) nb.verify_token = 'bc24wa_' + genToken(18);
+          if (!nb.pairing_code) nb.pairing_code = genPairingCode();
+          nb.logs = ['📥 تمت الاستعادة من نسخة احتياطية'];
+          allBots.unshift(nb); existing.add(key); added++;
+        }
+        await flushBots(allBots);
+        return res.json({ ok: true, added, skipped });
       }
       if (action === 'getpairing') {
         if (!bot.pairing_code) bot.pairing_code = genPairingCode();

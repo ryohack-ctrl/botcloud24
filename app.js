@@ -11,6 +11,21 @@ function fmt(sec) {
   const s = String(sec % 60).padStart(2, '0');
   return `${h}:${m}:${s}`;
 }
+function ago(ts) {
+  if (!ts) return '—';
+  const sec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (sec < 60) return 'الآن';
+  const min = Math.floor(sec / 60); if (min < 60) return 'قبل ' + min + ' دقيقة';
+  const h = Math.floor(min / 60); if (h < 24) return 'قبل ' + h + ' ساعة';
+  const d = Math.floor(h / 24); return 'قبل ' + d + ' يوم';
+}
+function actLine(b) {
+  const parts = [];
+  if (b.last_activity_at) parts.push('📩 آخر رسالة: ' + ago(b.last_activity_at));
+  if (b.msgs_received) parts.push('💬 إجمالي الرسائل: ' + b.msgs_received);
+  if (b.last_started_at) parts.push('🚀 آخر تشغيل: ' + ago(b.last_started_at));
+  return parts.length ? `<span>⚡ ${parts.join(' • ')}</span>` : '';
+}
 function esc(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
 function toast(msg, ok = true) {
   const t = document.getElementById('toast');
@@ -40,8 +55,16 @@ try {
   });
 } catch (e) {}
 
+let tgFilter = 'all', tgQuery = '';
+function tgPass(b) {
+  if (tgFilter === 'running' && !b.running) return false;
+  if (tgFilter === 'stopped' && b.running) return false;
+  if (tgFilter === 'active' && !(b.last_activity_at && Date.now() - b.last_activity_at < 86400000)) return false;
+  if (tgQuery) { const q = tgQuery.toLowerCase(); if (!((b.name || '') + ' ' + (b.repo || '')).toLowerCase().includes(q)) return false; }
+  return true;
+}
 function render() {
-  document.getElementById('botsList').innerHTML = bots.map(b => `
+  document.getElementById('botsList').innerHTML = bots.filter(tgPass).map(b => `
     <article class="bot ${b.running ? 'running' : ''}">
       <div class="bot-top">
         <div class="bic">✈️</div>
@@ -54,6 +77,14 @@ function render() {
         <span>⏱️ تشغيل <b>${fmt(b.uptime_sec)}</b></span>
         <span>🔑 التوكن <b>${b.has_token ? 'وجدته في الكود ✓' : 'غير موجود ✗'}</b>${b.token_source ? ` <small style="color:var(--muted)">(${esc(b.token_source)})</small>` : ''}</span>
         ${b.restarts ? `<span>🔄 إعادة تشغيل <b>${b.restarts}</b></span>` : ''}
+        ${actLine(b)}
+      </div>
+      <div class="actrow">
+        <button class="abtn act" onclick="restartBot('${b.id}')">🔄 إعادة تشغيل</button>
+        <button class="abtn act" onclick="pullBot('${b.id}')">🐙 سحب آخر نسخة</button>
+        <button class="abtn act" onclick="renameBot('${b.id}')">✏️ تغيير الاسم</button>
+        <button class="abtn act" onclick="clearBotLogs('${b.id}')">🧹 مسح اللوجز</button>
+        <button class="abtn act" onclick="copyBotLink('${b.id}')">🔗 نسخ رابط المستودع</button>
       </div>
       <div class="bot-actions">
         ${b.running
@@ -123,6 +154,33 @@ window.setWebhook = async function (id) {
   } catch (e) { toast('❌ ' + e.message, false); }
   refresh();
 };
+window.restartBot = async function (id) {
+  try { await api('/api/bots', { method: 'POST', body: JSON.stringify({ action: 'restart', id }) }); toast('🔄 تمت إعادة تشغيل البوت'); }
+  catch (e) { toast('❌ ' + e.message, false); }
+  refresh();
+};
+window.pullBot = async function (id) {
+  try { await api('/api/bots', { method: 'POST', body: JSON.stringify({ action: 'pull', id }) }); toast('🐙 تم سحب آخر نسخة من GitHub — الكود محدّث'); }
+  catch (e) { toast('❌ ' + e.message, false); }
+  refresh();
+};
+window.renameBot = async function (id) {
+  const b = bots.find(x => x.id === id); if (!b) return;
+  const nm = prompt('الاسم الجديد للبوت:', b.name); if (!nm || !nm.trim()) return;
+  try { await api('/api/bots', { method: 'POST', body: JSON.stringify({ action: 'rename', id, name: nm.trim() }) }); toast('✏️ تم تغيير الاسم'); }
+  catch (e) { toast('❌ ' + e.message, false); }
+  refresh();
+};
+window.clearBotLogs = async function (id) {
+  try { await api('/api/bots', { method: 'POST', body: JSON.stringify({ action: 'clearlogs', id }) }); logCache[id] = []; toast('🧹 تم مسح اللوجز'); }
+  catch (e) { toast('❌ ' + e.message, false); }
+  refresh();
+};
+window.copyBotLink = async function (id) {
+  const b = bots.find(x => x.id === id); if (!b) return;
+  copyText('https://github.com/' + b.repo, '🔗 تم نسخ رابط المستودع');
+};
+
 window.delWebhook = async function (id) {
   try { await api('/api/bots', { method: 'POST', body: JSON.stringify({ action: 'delwebhook', id }) }); toast('🔗 تم إيقاف Webhook'); }
   catch (e) { toast('❌ ' + e.message, false); }
@@ -222,10 +280,17 @@ async function waApi(path, opts = {}) {
   return data;
 }
 
+let waFilter = 'all', waQuery = '';
+function waPass(b) {
+  if (waFilter === 'running' && !b.running) return false;
+  if (waFilter === 'stopped' && b.running) return false;
+  if (waQuery) { const q = waQuery.toLowerCase(); if (!((b.name || '') + ' ' + (b.repo || '')).toLowerCase().includes(q)) return false; }
+  return true;
+}
 function renderWa() {
   const list = document.getElementById('waBotsList');
   if (!list) return;
-  list.innerHTML = waBots.map(b => {
+  list.innerHTML = waBots.filter(waPass).map(b => {
     const p = b.pairing || {};
     const scanHtml = b.scan ? `<div class="scanbox">
       🔍 <b>فحص المستودع:</b> ${b.scan.fileCount || 0} ملف • ${(b.scan.libs || []).length} مكتبة<br>
@@ -245,6 +310,14 @@ function renderWa() {
       <div class="bot-stats">
         <span>⏱️ تشغيل <b>${fmt(b.uptime_sec)}</b></span>
         ${b.restarts ? `<span>🔄 إعادة تشغيل <b>${b.restarts}</b></span>` : ''}
+        ${actLine(b)}
+      </div>
+      <div class="actrow">
+        <button class="abtn act" onclick="restartWaBot('${b.id}')">🔄 إعادة تشغيل</button>
+        <button class="abtn act" onclick="pullWaBot('${b.id}')">🐙 سحب آخر نسخة</button>
+        <button class="abtn act" onclick="renameWaBot('${b.id}')">✏️ تغيير الاسم</button>
+        <button class="abtn act" onclick="regenWaPair('${b.id}')">🔑 كود ربط جديد</button>
+        <button class="abtn act" onclick="clearWaLogs('${b.id}')">🧹 مسح اللوجز</button>
       </div>
       <div class="pairbox">
         <div class="pairlabel">🔗 كود ربط واتساب — جاهز للنسخ</div>
@@ -315,6 +388,35 @@ window.scanWaBot = async function (id) {
   catch (e) { toast('❌ ' + e.message, false); }
   refreshWa();
 };
+window.restartWaBot = async function (id) {
+  try { await waApi('/api/whatsapp', { method: 'POST', body: JSON.stringify({ action: 'restart', id }) }); toast('🔄 تمت إعادة تشغيل بوت واتساب'); }
+  catch (e) { toast('❌ ' + e.message, false); }
+  refreshWa();
+};
+window.pullWaBot = async function (id) {
+  try { await waApi('/api/whatsapp', { method: 'POST', body: JSON.stringify({ action: 'pull', id }) }); toast('🐙 تم سحب آخر نسخة من GitHub'); }
+  catch (e) { toast('❌ ' + e.message, false); }
+  refreshWa();
+};
+window.renameWaBot = async function (id) {
+  const b = waBots.find(x => x.id === id); if (!b) return;
+  const nm = prompt('الاسم الجديد للبوت:', b.name); if (!nm || !nm.trim()) return;
+  try { await waApi('/api/whatsapp', { method: 'POST', body: JSON.stringify({ action: 'rename', id, name: nm.trim() }) }); toast('✏️ تم تغيير الاسم'); }
+  catch (e) { toast('❌ ' + e.message, false); }
+  refreshWa();
+};
+window.regenWaPair = async function (id) {
+  if (!confirm('توليد كود ربط جديد؟ الكود القديم بيبطل.')) return;
+  try { await waApi('/api/whatsapp', { method: 'POST', body: JSON.stringify({ action: 'regenpair', id }) }); toast('🔑 تم توليد كود ربط جديد'); }
+  catch (e) { toast('❌ ' + e.message, false); }
+  refreshWa();
+};
+window.clearWaLogs = async function (id) {
+  try { await waApi('/api/whatsapp', { method: 'POST', body: JSON.stringify({ action: 'clearlogs', id }) }); waLogCache[id] = []; toast('🧹 تم مسح اللوجز'); }
+  catch (e) { toast('❌ ' + e.message, false); }
+  refreshWa();
+};
+
 async function copyText(t, okMsg) {
   try { await navigator.clipboard.writeText(t); toast(okMsg); }
   catch (e) { prompt('انسخ:', t); }
@@ -388,6 +490,70 @@ if (waForm) waForm.addEventListener('submit', async e => {
   refreshWa();
 });
 
+
+// ---------------- cloud status, search/filters, backup ----------------
+async function loadCloudStatus() {
+  try {
+    const d = await api('/api/status');
+    const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+    set('stTotal', d.total_bots);
+    set('stRunning', d.running_bots);
+    set('stMsgs', d.total_msgs);
+    set('stRecent', d.telegram.recent_activity + d.whatsapp.recent_activity);
+    const line = document.getElementById('cloudStatusLine');
+    if (line) line.textContent = '☁️ السحابة تعمل ✓ • تخزين: ' + (d.storage === 'vercel-kv' ? 'Vercel KV (دائم)' : 'ذاكرة مؤقتة') + ' • آخر نشاط لأي بوت: ' + (d.telegram.last_activity_at || d.whatsapp.last_activity_at ? ago(Math.max(d.telegram.last_activity_at || 0, d.whatsapp.last_activity_at || 0)) : 'لا يوجد بعد') + ' • حدّثت قبل لحظات';
+  } catch (e) { /* status is optional */ }
+}
+setInterval(loadCloudStatus, 15000); loadCloudStatus();
+
+function wireSearch(inputId, chipsId, setQuery, setFilter, doRender) {
+  const inp = document.getElementById(inputId);
+  if (inp) inp.addEventListener('input', e => { setQuery(e.target.value.trim()); doRender(); });
+  const box = document.getElementById(chipsId);
+  if (box) box.querySelectorAll('.chip').forEach(ch => ch.addEventListener('click', () => {
+    box.querySelectorAll('.chip').forEach(c => c.classList.remove('on'));
+    ch.classList.add('on'); setFilter(ch.dataset.f); doRender();
+  }));
+}
+wireSearch('tgSearch', 'tgChips', v => tgQuery = v, v => tgFilter = v, render);
+wireSearch('waSearch', 'waChips', v => waQuery = v, v => waFilter = v, renderWa);
+
+function stripSecrets(list) {
+  return (list || []).map(b => { const c = { ...b }; delete c.token; delete c.code; delete c.logs; c.running = false; c.startedAt = null; return c; });
+}
+const btnExport = document.getElementById('btnExportAll');
+if (btnExport) btnExport.addEventListener('click', async () => {
+  try {
+    const [tg, wa] = await Promise.all([
+      api('/api/bots', { method: 'POST', body: JSON.stringify({ action: 'export' }) }).catch(() => ({ bots: bots })),
+      waApi('/api/whatsapp', { method: 'POST', body: JSON.stringify({ action: 'export' }) }).catch(() => ({ bots: waBots }))
+    ]);
+    const pack = { app: 'BotCloud24', version: 1, exported_at: new Date().toISOString(), telegram: stripSecrets(tg.bots), whatsapp: stripSecrets(wa.bots) };
+    const blob = new Blob([JSON.stringify(pack, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'botcloud24-backup-' + new Date().toISOString().slice(0, 10) + '.json';
+    document.body.appendChild(a); a.click(); a.remove();
+    toast('💾 تم تنزيل النسخة الاحتياطية');
+  } catch (e) { toast('❌ ' + e.message, false); }
+});
+const btnImport = document.getElementById('btnImportAll');
+if (btnImport) btnImport.addEventListener('click', async () => {
+  const f = document.getElementById('fImportFile');
+  if (!f || !f.files || !f.files[0]) { toast('❌ اختر ملف النسخة الاحتياطية أولاً', false); return; }
+  try {
+    const text = await f.files[0].text();
+    const pack = JSON.parse(text);
+    const tgList = pack.telegram || pack.bots || [];
+    const waList = pack.whatsapp || [];
+    let msg = '';
+    if (tgList.length) { const r = await api('/api/bots', { method: 'POST', body: JSON.stringify({ action: 'import', bots: tgList }) }); msg += `تيليجرام: أُضيف ${r.added}، تُخطي ${r.skipped}. `; }
+    if (waList.length) { const r = await waApi('/api/whatsapp', { method: 'POST', body: JSON.stringify({ action: 'import', bots: waList }) }); msg += `واتساب: أُضيف ${r.added}، تُخطي ${r.skipped}.`; }
+    toast('📥 ' + (msg || 'تمت الاستعادة'));
+    f.value = '';
+  } catch (e) { toast('❌ ' + e.message, false); }
+  refresh(); refreshWa();
+});
 
 setInterval(refresh, 5000);
 setInterval(refreshWa, 7000);

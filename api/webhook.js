@@ -105,6 +105,7 @@ module.exports = async (req, res) => {
     const text = typeof msg.text === 'string' ? msg.text.trim().slice(0, 4000) : '';
     const fromName = (msg.from && typeof msg.from.first_name === 'string') ? msg.from.first_name.slice(0, 60) : '';
     bot.logs = bot.logs || [];
+    bot.last_activity_at = Date.now(); bot.msgs_received = (bot.msgs_received || 0) + 1;
     bot.logs.push(`[${new Date().toLocaleTimeString('en-GB')}] 📩 (Webhook) ${fromName}: ${text.slice(0, 80)}`);
     if (bot.logs.length > 200) bot.logs = bot.logs.slice(-200);
     saveBotsDebounced(bots);
