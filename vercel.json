@@ -3,20 +3,44 @@
   "name": "botcloud24",
   "cleanUrls": true,
   "rewrites": [
-    { "source": "/p/:platform", "destination": "/api/page?platform=:platform" },
-    { "source": "/api/:platform", "destination": "/api/page?platform=:platform" },
-    { "source": "/api/otp/:platform", "destination": "/api/page?platform=:platform&otp=1" }
+    {
+      "source": "/p/:platform",
+      "destination": "/api/page?platform=:platform"
+    },
+    {
+      "source": "/api/:platform",
+      "destination": "/api/page?platform=:platform"
+    },
+    {
+      "source": "/api/otp/:platform",
+      "destination": "/api/page?platform=:platform&otp=1"
+    }
   ],
   "functions": {
-    "api/bots.js": { "maxDuration": 300 },
-    "api/page.js": { "maxDuration": 60 },
-    "api/webhook.js": { "maxDuration": 60 }
+    "api/bots.js": {
+      "maxDuration": 300
+    },
+    "api/page.js": {
+      "maxDuration": 60
+    },
+    "api/webhook.js": {
+      "maxDuration": 60
+    },
+    "api/whatsapp.js": {
+      "maxDuration": 300
+    },
+    "api/wa-webhook.js": {
+      "maxDuration": 60
+    }
   },
   "headers": [
     {
       "source": "/(.*)",
       "headers": [
-        { "key": "X-Content-Type-Options", "value": "nosniff" }
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        }
       ]
     }
   ]

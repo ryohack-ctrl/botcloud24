@@ -3,8 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>BotCloud24 | سحابة بوتات تيليجرام من GitHub</title>
-<meta name="description" content="ارفع بوت تيليجرام على GitHub والسحابة تشغّله 24 ساعة — بدون توكن يدوي.">
+<title>BotCloud24 | سحابة بوتات تيليجرام وواتساب من GitHub</title>
+<meta name="description" content="ارفع بوت تيليجرام أو واتساب على GitHub والسحابة تشغّله 24 ساعة — بدون توكن يدوي.">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>✈️</text></svg>">
 <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800;900&display=swap" rel="stylesheet">
 <style>
@@ -77,6 +77,16 @@ select:focus{outline:none;border-color:var(--cyan)}
 .toast{position:fixed;bottom:20px;left:50%;transform:translate(-50%,120px);background:#111c33;border:1px solid var(--green);color:#fff;padding:13px 22px;border-radius:13px;font-weight:800;z-index:99;transition:.3s;max-width:92vw;text-align:center;font-size:14px}
 .toast.show{transform:translate(-50%,0)}
 .hidden{display:none!important}
+.wa-section h2{color:#25d366}
+.wa-add{border-color:rgba(37,211,102,.45)}
+.wa-add .btn-primary{background:linear-gradient(90deg,#128c7e,#25d366)}
+.wa-badge{background:rgba(37,211,102,.15);color:#25d366}
+.pairbox{margin-top:12px;background:var(--card2);border:1px dashed rgba(37,211,102,.5);border-radius:14px;padding:12px}
+.pairlabel{font-size:12.5px;font-weight:800;color:#25d366;margin-bottom:6px}
+.paircode{font-family:monospace;font-size:22px;font-weight:900;letter-spacing:2px;text-align:center;background:#05080f;border:1px solid var(--line);border-radius:12px;padding:12px;color:#25d366;direction:ltr}
+.pairqr{font-family:monospace;font-size:11px;word-break:break-all;background:#05080f;border:1px solid var(--line);border-radius:10px;padding:9px 12px;color:#93a4c3;direction:ltr;text-align:left}
+.scanbox{margin-top:10px;background:#05080f;border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:12px;line-height:1.9;color:#94a3b8}
+.scanbox b{color:#fff}
 footer{text-align:center;color:#475569;font-size:13px;margin-top:36px}
 </style>
 </head>
@@ -84,13 +94,13 @@ footer{text-align:center;color:#475569;font-size:13px;margin-top:36px}
 
 <header><div class="head-in">
   <span style="font-size:24px">☁️</span><span class="logo">BotCloud<span class="accent">24</span></span>
-  <span class="live"><span class="dot"></span> سحابة تيليجرام تعمل الآن</span>
+  <span class="live"><span class="dot"></span> سحابة تيليجرام + واتساب تعمل الآن</span>
 </div></header>
 
 <div class="wrap">
   <section class="hero">
     <h1>ارفع بوتك على <span class="grad">GitHub</span><br>والسحابة تشغّله 24 ساعة ✈️</h1>
-    <p>بدون توكن يدوي، بدون ترمكس.<br>حط رابط مستودع بوت التيليجرام — والسحابة تسحب ملفاته وتشغّله.</p>
+    <p>بدون توكن يدوي، بدون ترمكس.<br>حط رابط مستودع بوت التيليجرام أو واتساب — والسحابة تسحب ملفاته وتشغّله.</p>
     <div class="flow">
       <span class="f">🐙 GitHub</span><span class="arr">←</span>
       <span class="f">☁️ BotCloud24</span><span class="arr">←</span>
@@ -134,6 +144,30 @@ footer{text-align:center;color:#475569;font-size:13px;margin-top:36px}
     <div id="emptyState" class="empty"><div class="eic">✈️</div><p>ما عندك بوتات بعد.<br>ارفع بوتك على GitHub وأضفه من النموذج فوق 👆</p></div>
   </section>
 
+
+  <section class="section wa-section">
+    <h2>🟢 بوتات واتساب — قسم مستقل</h2>
+    <form class="card wa-add" id="waForm">
+      <label>اسم بوت واتساب</label>
+      <input id="waName" required placeholder="MY-WA-BOT" style="direction:ltr">
+      <label>رابط مستودع GitHub لبوت الواتساب</label>
+      <input id="waRepo" required placeholder="https://github.com/username/my-wa-bot">
+      <p class="hint">المستودع لازم يكون <b>Public</b>. السحابة تفحص <b>كل الملفات</b> وتكتشف كل المكتبات والأدوات اللي يحتاجها البوت (<code>baileys</code>، <code>whatsapp-web.js</code>، <code>express</code>...) وتجهزها لك — وتطلع لك <b>رابط ربط + كود ربط جاهز للنسخ</b>.</p>
+      <label>رقم/معرّف واتساب (اختياري — WhatsApp Phone Number ID من Meta)</label>
+      <input id="waPhoneId" placeholder="123456789012345" style="direction:ltr">
+      <label>الفرع (Branch) — اختياري</label>
+      <input id="waBranch" placeholder="main">
+      <label>📄 ملف التشغيل الرئيسي — اختر أنت</label>
+      <button type="button" class="abtn log" id="btnWaListFiles" style="width:100%;margin-top:2px;border-color:rgba(37,211,102,.5);color:#25d366">🔍 جلب ملفات المستودع</button>
+      <select id="waEntryFile" class="hidden" style="margin-top:8px"></select>
+      <input id="waEntryFileManual" placeholder="server.js — أو اكتبه هنا يدوياً" style="margin-top:8px">
+      <button class="btn btn-primary" type="submit" id="waSubmitBtn">🟢 فحص المستودع وتشغيل واتساب 24 ساعة</button>
+    </form>
+    <h2 style="margin-top:22px">📋 بوتات واتساب <span id="waCount" style="color:var(--muted);font-size:14px"></span></h2>
+    <div id="waBotsList"></div>
+    <div id="waEmptyState" class="empty"><div class="eic">🟢</div><p>ما عندك بوتات واتساب بعد.<br>ارفع بوتك على GitHub وأضفه من النموذج فوق 👆</p></div>
+  </section>
+
   <section class="section steps">
     <h2>🚀 كيف تجهّز بوتك على GitHub؟</h2>
     <div class="step"><div class="n">1</div><div><h4>أنشئ مستودع على GitHub</h4><p>ادخل github.com/new ← اكتب اسم البوت ← Public ← Create.</p></div></div>
@@ -142,7 +176,7 @@ footer{text-align:center;color:#475569;font-size:13px;margin-top:36px}
     <div class="step"><div class="n">4</div><div><h4>رابط حقيقي — اختياري 🔗</h4><p>لو بوتك يحتاج رابط (Webhook)، فعّل خيار «يحتاج رابط» وقت الإضافة وبيطلع له رابط HTTPS ثابت مثل <code>botcloud24.vercel.app/api/webhook?bot=...</code> — بديل ngrok/Cloudflare ثابت للأبد. لو بوتك ما يحتاجه، اترك الخيار مطفي وما بيظهر له أي رابط.</p></div></div>
   </section>
 
-  <footer>☁️ BotCloud24 — سحابة بوتات تيليجرام من GitHub • © 2027</footer>
+  <footer>☁️ BotCloud24 — سحابة بوتات تيليجرام وواتساب من GitHub • © 2027</footer>
 </div>
 
 <div id="toast" class="toast"></div>
